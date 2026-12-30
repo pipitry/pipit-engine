@@ -1,5 +1,13 @@
 name: Release
 on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Run on main (release requires successful push CI for this commit)
+        type: choice
+        options: [release-pr, release]
+        default: release-pr
+        required: true
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -15,34 +23,67 @@ jobs:
     # Never grant a PR workflow or fork a token, or release a newer, untested commit.
     if: >-
       github.repository == 'pipitry/pipit-engine' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_sha == github.sha
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-latest
+    outputs:
+      create_pr: ${{ steps.auth.outputs.create_pr }}
     permissions:
+      actions: read
       contents: write
       pull-requests: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - name: Select registry authentication
         id: auth
         env:
           HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
-        run: echo "token=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+          USE_OIDC: ${{ vars.CRATES_OIDC_ENABLED == 'true' }}
+          COMMAND: ${{ inputs.command }}
+        run: |
+          if [[ "$COMMAND" == release-pr ]]; then
+            echo 'create_pr=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$HAS_TOKEN" == true ]]; then
+            echo 'method=token' >> "$GITHUB_OUTPUT"
+          elif [[ "$USE_OIDC" == true ]]; then
+            echo 'method=oidc' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Skipping crates.io release: set CARGO_REGISTRY_TOKEN or enable CRATES_OIDC_ENABLED=true after binding trusted publishers.'
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            echo 'create_pr=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Require successful push CI for a manual release
+        if: github.event_name == 'workflow_dispatch' && steps.auth.outputs.method != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&status=success" \
+            --jq '.total_count' | grep -Eq '^[1-9][0-9]*$' || {
+              echo '::error::Cannot verify successful main push CI for this commit.'
+              exit 1
+            }
+      - uses: actions/checkout@v6
+        if: steps.auth.outputs.method != ''
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Publish via crates.io trusted publishing
-        if: steps.auth.outputs.token != 'true'
+        if: steps.auth.outputs.method == 'oidc'
         uses: release-plz/action@657f8e1af14ddd2a742c9aa156dcf4074329f273 # v0.5.150
         with:
           command: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish with bootstrap or fallback token
-        if: steps.auth.outputs.token == 'true'
+        if: steps.auth.outputs.method == 'token'
         uses: release-plz/action@657f8e1af14ddd2a742c9aa156dcf4074329f273 # v0.5.150
         with:
           command: release
@@ -52,6 +93,7 @@ jobs:
 
   release-pr:
     needs: release
+    if: needs.release.outputs.create_pr == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

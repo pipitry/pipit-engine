@@ -1,18 +1,42 @@
 # pipit-core
 
-Dependency-free production primitives for [Pipit](../pipit-engine/). This crate has no
-ECS, renderer, filesystem or window host. Higher layers own all I/O and scheduling.
+Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文总览](https://github.com/pipitry/pipit-engine/blob/main/README.zh-CN.md) · [docs.rs](https://docs.rs/pipit-core)
 
-| Module | Contract |
+`pipit-core` supplies the arithmetic behind a fixed-step simulation without a scheduler or device dependency.
+
+- Accumulate host time in integer credit at 60 Hz.
+- Integrate fixed-point values while carrying fractional remainders.
+- Decide when to submit work, clip uploads and transition a surface.
+
+## Cargo.toml
+
+```toml
+[dependencies]
+pipit-core = "0.1"
+```
+
+## Feature flags
+
+| Feature | What it enables |
 | --- | --- |
-| `clock` | 60 Hz frame credit, substeps and bounded catch-up |
-| `fixed` | Q12.20 arithmetic, signed integration carries and rational contacts |
-| `render_budget` | Bounded buffer ranges and render lifecycle decisions |
+| `default` | `[]` — clock, fixed-point math and render budgets. |
 
-Use `pipit_engine::pipit_core` from an application or depend on this crate directly
-from a pure simulation. Run `cargo test --locked -p pipit-core` for host tests.
-The [contribution guide](../../AGENTS.md) explains the separate Kani
-checks and witness counts. Those proofs concern the modeled contracts, not a
-particular GPU driver or database implementation.
+## Convert nanoseconds to ticks
 
-Licensed under [MITNC-1.0](LICENSE).
+```rust
+use pipit_core::clock;
+
+let mut credit = clock::INITIAL_CREDIT;
+let ticks = clock::accumulate(&mut credit, 50_000_000);
+assert_eq!(ticks, 3);
+for _ in 0..ticks {
+    credit = clock::consume(credit).unwrap();
+}
+assert_eq!(credit, clock::INITIAL_CREDIT);
+```
+
+`accumulate` bounds the returned count, not the stored credit. Consume one step only after completing it. For a runner that also limits elapsed time, see [pipit-headless](https://docs.rs/pipit-headless).
+
+## License
+
+[MITNC-1.0](https://github.com/pipitry/pipit-engine/blob/main/LICENSE) · MIT + NO CLAUDE License.

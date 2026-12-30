@@ -1,10 +1,29 @@
 # pipit-full
 
-Core simulation, ECS, shader packages and platform models. `sdl` enables SDL3
-graphics, compute, windows and playback; `native` enables `sdl`. Devices must
-be created on the main thread. No font library is linked.
+Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文总览](https://github.com/pipitry/pipit-engine/blob/main/README.zh-CN.md) · [docs.rs](https://docs.rs/pipit-full)
 
-Drive a fixed step without constructing a window or loading a device library:
+`pipit-full` brings the core simulation and device APIs into one namespace for hosts that do not need extensions.
+
+- Drive an ECS schedule with `headless` and the core clock.
+- Read shader packages through `pshd`.
+- Access `audio`, `graphics` and `window` without opening devices on import.
+
+## Cargo.toml
+
+```toml
+[dependencies]
+pipit-full = "0.1"
+```
+
+## Feature flags
+
+| Feature | What it enables |
+| --- | --- |
+| `default` | `[]` — simulation, shader and device models. |
+| `sdl` | Enable `pipit-sdl/full` for GPU, audio and windows. |
+| `native` | Alias for `sdl`. |
+
+## Run one second of simulation
 
 ```rust
 use pipit_full::{core::clock, ecs::Schedule, headless::{EngineRunner, WakeEvent, WakePolicy}};
@@ -24,5 +43,8 @@ for ms in (10..=1000).step_by(10) {
 assert_eq!(u64::from(*runner.world()), u64::from(clock::HZ));
 ```
 
-Run `cargo run --locked -p pipit-full --example client` with or without
-`--features native`. MITNC-1.0.
+For optional UI, physics or asset management, start with [pipit-engine](https://docs.rs/pipit-engine). The `native` flag here does not include a font library.
+
+## License
+
+[MITNC-1.0](https://github.com/pipitry/pipit-engine/blob/main/LICENSE) · MIT + NO CLAUDE License.

@@ -1,5 +1,71 @@
 # pipit-engine
 
-Use `pipit_engine::prelude` for the default headless API. `full-core` and `full-extensions` compose the optional crates; `native` enables SDL3. Import the `mod` feature as `pipit_engine::r#mod`.
+Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文总览](https://github.com/pipitry/pipit-engine/blob/main/README.zh-CN.md) · [docs.rs](https://docs.rs/pipit-engine)
 
-[MITNC-1.0](LICENSE)
+Use Pipit’s 2D engine from one dependency, starting with a simulation that needs no window.
+
+- Run a serial schedule at 60 Hz using timestamps from your host.
+- Prepare sprites on the CPU; opt into SDL3 for native rendering.
+- Add only the UI, audio, scripting or gameplay modules your game uses.
+
+## Cargo.toml
+
+```toml
+[dependencies]
+pipit-engine = "0.1"
+```
+
+## Feature flags
+
+| Feature | What it enables |
+| --- | --- |
+| `default` | `[]` — `pipit_core`, `headless`, `pipit_2d` and `sdl` models; no extensions or native linking. |
+| `full-core` | Enables `flow`, `ecs`, `window`, `playback`, `pshd` and `full`. |
+| `full-extensions` | Enables `ui`, `audio`, `physics`, `particles`, `save`, `addressables`, `quickjs` and `mod`. |
+| `native` | Enables `pipit-sdl/full` and `pipit-2d/sdl`; forwards SDL support to `window`, `full`, `ui`, `audio` and `particles` only if selected. |
+| `flow` | Typed flows and event routing. |
+| `ecs` | Direct `ecs` re-export (also available via `headless::ecs`). |
+| `window` | Window state and input policy. |
+| `playback` | Animation events and snapshots. |
+| `pshd` | Shader package reader. |
+| `full` | Core integration via `pipit-full`, not all extensions. |
+| `ui` | Retained UI, CSS and template macros. |
+| `audio` | PCM mixing and playback control. |
+| `physics` | Fixed-point motion and collisions. |
+| `particles` | Particle simulation and batching. |
+| `save` | Save protocol, not SQLite storage. |
+| `addressables` | Asset catalogs and pack reading. |
+| `quickjs` | Module bundle types, not the JavaScript VM. |
+| `mod` | Mod contracts at `pipit_engine::r#mod`. |
+| `ui-sdl` | `ui` plus SDL GPU submission. |
+| `audio-sdl` | `audio` plus SDL audio output. |
+| `particles-sdl` | `particles` plus SDL GPU rendering. |
+
+## Count three ticks in 50 ms
+
+```rust
+use pipit_engine::headless::{clock, ecs::Schedule, EngineRunner, WakeEvent, WakePolicy};
+use std::time::Duration;
+
+fn main() {
+    let mut schedule = Schedule::<_, u32, ()>::new(["update"]).unwrap();
+    schedule.add_system("update", "count", |score| {
+        *score += 1;
+        Ok(())
+    }).unwrap();
+
+    let mut game = EngineRunner::new(Duration::ZERO, 0, schedule);
+    let frame = game.advance(
+        clock::elapsed(3), WakePolicy::Reactive, WakeEvent::Idle, |_| unreachable!(),
+    ).unwrap();
+    assert_eq!((frame.ticks(), *game.world()), (3, 3));
+}
+```
+
+`default = []`. The host owns the event loop. A reactive, idle poll advances the schedule without asking for a draw.
+
+For a VM, SQLite or font rasterization, enable `runtime` on `pipit-quickjs`, `storage` on `pipit-save` or `ttf` on `pipit-ui` directly. See the [integration guide](https://github.com/pipitry/pipit-engine/blob/main/docs/README.md).
+
+## License
+
+[MITNC-1.0](https://github.com/pipitry/pipit-engine/blob/main/LICENSE) · MIT + NO CLAUDE License.

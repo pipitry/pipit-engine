@@ -6,6 +6,12 @@ local recipes. Do not assume a custom driver, remote builder or a pre-existing c
 Unset CARGO_TARGET_DIR before verification. Always set SDL_AUDIO_DRIVER=dummy for
 examples, tests and probes. Never open the physical audio device or change system volume.
 
+## External feedback
+
+**We are not accepting external pull requests at this stage.** Direct external
+contributors to GitHub Issues and [CONTRIBUTING.md](CONTRIBUTING.md). The PR
+instructions below apply only to maintainers and release automation.
+
 ## Boundaries
 
 - Ten core crates live under crates/. No extension, facade or application edges,
@@ -25,8 +31,8 @@ examples, tests and probes. Never open the physical audio device or change syste
 
 ## Delivery
 
-Use conventional commits and focused GitHub PRs. Run just check, just audit and
-just test (or the matching commands in CI). Report skipped platforms explicitly.
+Use conventional commits and focused GitHub PRs. Run just check, just audit,
+just gate closure and just test (or the matching commands in CI). Report skipped platforms explicitly.
 Native checks need SDL3 and optionally SDL3_ttf. Keep all fixtures self-contained.
 Use Python 3.11+ and just package on a clean commit to inspect all release archives.
 Keep a single committed Cargo.lock. Each public crate inherits workspace.version,

@@ -1,21 +1,43 @@
 # pipit-playback
 
-Pipit 的纯数据动画播放快照与事件契约层。仅依赖 `serde`，零 Bevy、零 GPU、零 特定动画运行时许可耦合，供无头存档层与独立动画插件共享序列化结构。
+Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文总览](https://github.com/pipitry/pipit-engine/blob/main/README.zh-CN.md) · [docs.rs](https://docs.rs/pipit-playback)
 
-## 导出类型
+`pipit-playback` defines the serializable data exchanged by animation players, event consumers and save systems.
 
-- `AnimationEvent`、`EventAudio`：保留精确事件时间戳与音频元数据的动画业务事件。
-- `PlayMode`：`Once` / `Loop` 播放模式。
-- `PlaybackEvent`：`Started`、`Completed`、`Event` 播放生命周期消息。
-- `PlaybackSnapshotData`：当前动画、时间、队列、待发事件、速度、暂停态、叠加皮肤、隐藏槽位与附件覆盖的完整可序列化快照。
+- Represent one-shot and looping animations.
+- Keep precise event times, custom payloads and optional audio cues.
+- Save the queue, pending events, playback speed and attachment choices.
 
-## 验证
+## Cargo.toml
 
-```sh
-cargo test --locked -p pipit-playback
-cargo tree --locked -p pipit-playback --edges normal
+```toml
+[dependencies]
+pipit-playback = "0.1"
 ```
+
+## Feature flags
+
+| Feature | What it enables |
+| --- | --- |
+| `default` | `[]` — all event and snapshot types with Serde support. |
+
+## React to a completed clip
+
+```rust
+use pipit_playback::{PlayMode, PlaybackEvent};
+
+let pending = PlaybackEvent::Completed {
+    animation: "jump".into(),
+    looping: false,
+};
+let mut queue = vec![("idle", PlayMode::Loop)];
+if matches!(pending, PlaybackEvent::Completed { looping: false, .. }) {
+    assert_eq!(queue.pop(), Some(("idle".into(), PlayMode::Loop)));
+}
+```
+
+The host advances time and applies events. Restoring `PlaybackSnapshotData` does not load assets, play a sound or submit a draw.
 
 ## License
 
-Licensed under [MITNC-1.0](LICENSE).
+[MITNC-1.0](https://github.com/pipitry/pipit-engine/blob/main/LICENSE) · MIT + NO CLAUDE License.
