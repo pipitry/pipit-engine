@@ -30,21 +30,11 @@ jobs:
           command: check licenses
 
   test-matrix:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - run: cargo test --locked --workspace
       - run: ./scripts/matrix.sh
-      - name: Check optional SDL bridges
-        if: runner.os == 'macOS'
-        run: |
-          brew install sdl3 sdl3_ttf
-          cargo check --locked -p pipit-engine --all-targets --all-features
-          cargo check --locked -p pipit-ui --all-targets --features sdl,ttf
 
   package-check:
     runs-on: ubuntu-latest

@@ -44,10 +44,34 @@ fn resolution_arguments() {
         ("gpu", vec!["--no-default-features", "--features", "gpu"]),
         ("all", vec!["--all-features"]),
     ] {
-        let mut cmd = driver();
+        let mut cmd = Command::new("cargo");
         selection(&mut cmd, flags);
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), expected);
     }
+}
+
+#[test]
+fn tree_ignores_forced_color() -> Result<()> {
+    // Force CI's environment without changing it for parallel tests.
+    if std::env::var("CARGO_TERM_COLOR").as_deref() != Ok("always") {
+        let result = output(
+            Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "closure::matrix_tests::tree_ignores_forced_color",
+                ])
+                .env("CARGO_TERM_COLOR", "always"),
+        )?;
+        assert!(result.contains("1 passed"), "{result}");
+        return Ok(());
+    }
+
+    // The native facade reaches pipit-sdl both directly and through pipit-2d.
+    let rows = tree(Path::new("../.."), "pipit-engine", "native", "all")?;
+    validate("pipit-engine", "native", "all", &rows)?;
+    assert!(rows.contains(" (*)"));
+    assert!(!rows.contains('\x1b'));
+    Ok(())
 }
 
 #[test]

@@ -35,8 +35,12 @@ pub fn line(text: &str, pos: usize) -> usize {
         .count()
         + 1
 }
+/// Keep parsed Cargo output plain, including repeated nodes in `cargo tree`.
 pub fn driver() -> Command {
-    Command::new(std::env::var_os("PIPIT_CARGO").unwrap_or_else(|| "cargo".into()))
+    let mut cmd = Command::new(std::env::var_os("PIPIT_CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.args(["--color", "never"])
+        .env("CARGO_TERM_COLOR", "never");
+    cmd
 }
 pub fn output(cmd: &mut Command) -> Result<String> {
     let result = cmd.output().with_context(|| format!("starting {cmd:?}"))?;

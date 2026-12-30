@@ -52,8 +52,9 @@ def main():
     os.chdir(ROOT)
     os.environ.pop('CARGO_TARGET_DIR', None)
     os.environ['SDL_AUDIO_DRIVER'] = 'dummy'
-    data = json.loads(subprocess.check_output([
-        DRIVER, 'metadata', '--locked', '--no-deps', '--format-version=1']))
+    data = json.loads(subprocess.check_output(
+        [DRIVER, '--color', 'never', 'metadata', '--locked', '--no-deps', '--format-version=1'],
+        env={**os.environ, 'CARGO_TERM_COLOR': 'never'}))
     template = read_config('tools/pipit-xtask/workspace/manifest.toml')
     version = read_config('Cargo.toml')['workspace']['package']['version']
     license_bytes = Path('LICENSE').read_bytes()
