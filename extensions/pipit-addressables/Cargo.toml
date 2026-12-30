@@ -1,0 +1,53 @@
+[package]
+name = "pipit-addressables"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+description = "Platform-filtered XML asset groups, atlas packing, Basis Universal encoding and compressed packs for Pipit"
+keywords = ["game-engine", "assets", "addressables", "compression", "pipit"]
+categories = ["game-development", "compression"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = []
+release = "ready"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+build = ["dep:image", "dep:blake3", "dep:basis-universal"]
+pack = ["dep:image", "dep:blake3"]
+native-runtime = ["dep:image"]
+
+[dependencies]
+crc32fast = "1.5"
+# 打包阶段解码/缩放 PNG，并可输出 JPEG；运行时图片解码共用同一版本的 image。
+image = { workspace = true, features = ["png", "jpeg"], optional = true }
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+quick-xml = { version = "0.41", features = ["serialize"] }
+zstd = { version = "0.14", default-features = false }
+blake3 = { workspace = true, optional = true }
+# Only the offline build host may encode/transcode UASTC.
+basis-universal = { version = "0.3.1", optional = true }
+
+[[example]]
+name = "pack"
+required-features = ["build"]
+
+[[example]]
+name = "benchmark"
+required-features = ["build"]
+
+[[test]]
+name = "addressables"
+required-features = ["build"]

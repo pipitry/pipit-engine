@@ -1,0 +1,23 @@
+[package]
+name = "pipit-core"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Pure rendering, timing, fixed-point, save protocol and lifecycle invariants for the Pipit engine"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "fixed-point", "simulation", "timing", "pipit"]
+categories = ["game-development", "simulation"]
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+stateright = { workspace = true }

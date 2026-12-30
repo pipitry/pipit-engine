@@ -1,0 +1,31 @@
+[package]
+name = "pipit-full"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Pipit simulation, ECS and SDL3 device facade"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+readme = "README.md"
+publish = true
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["pipit", "game-engine", "ecs", "sdl3", "graphics"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+sdl = ["pipit-sdl/full"]
+native = ["sdl"]
+
+[dependencies]
+pipit-core = { workspace = true }
+pipit-headless = { workspace = true }
+pipit-pshd = { workspace = true }
+pipit-sdl = { workspace = true }

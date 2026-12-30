@@ -1,0 +1,167 @@
+//! Independent forbidden sets. Always accept the minimal positive tree first,
+//! so a missing required edge cannot make a negative test pass accidentally.
+use super::*;
+const GPU: &str = "bevy_render bevy_sprite_render bevy_ui_render wgpu";
+const CLIENT: &str = "bevy_window winit bevy_audio cpal alsa alsa-sys";
+const VM: &str = "mlua mlua-sys mlua_derive lua-src luajit-src luau0-src luau-sys rlua";
+fn reject_additions(name: &str, flags: &str, target: &str, base: &str, groups: &[&str]) {
+    let control = validate(name, flags, target, base);
+    assert!(control.is_ok(), "{name} [{flags}] {target}: {control:?}");
+    for dep in groups
+        .iter()
+        .chain([&VM])
+        .flat_map(|s| s.split_whitespace())
+        .filter(|d| *d != name)
+    {
+        let row = format!("{dep} v0|default (*)");
+        let tree = format!("{base}\n{row}");
+        let error = validate(name, flags, target, &tree).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("unexpected {row}"),
+            "{name} [{flags}] {target} -> {dep}"
+        );
+    }
+}
+#[test]
+fn playback_cannot_hide_winit_behind_helper() {
+    validate("pipit-playback", "", "", "pipit-playback v0|\nhelper v0|").unwrap();
+    assert!(
+        validate(
+            "pipit-playback",
+            "",
+            "",
+            "pipit-playback v0|\nhelper v0|\nwinit v0|"
+        )
+        .is_err()
+    );
+}
+#[test]
+fn resolution_arguments() {
+    for (flags, expected) in [
+        ("default", vec![]),
+        ("default,gpu", vec!["--features", "gpu"]),
+        ("gpu", vec!["--no-default-features", "--features", "gpu"]),
+        ("all", vec!["--all-features"]),
+    ] {
+        let mut cmd = driver();
+        selection(&mut cmd, flags);
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), expected);
+    }
+}
+
+#[test]
+fn platform_resolves_without_building_native_dependencies() {
+    // Also run against the actual standalone manifests in the feature matrix.
+    platform::check(Path::new("../.."), &[], &[], &[]).unwrap();
+}
+
+#[test]
+fn platform_models_and_bridges_have_exact_closures() {
+    let mut cases: BTreeSet<_> = platform::CASES
+        .iter()
+        .flat_map(|&(name, flags)| flags.iter().map(move |&f| (name, f)))
+        .collect();
+    for (name, flags) in [
+        ("pipit-pshd", "default encode all"),
+        ("pipit-shaderc", "default all"),
+        ("pipit-sdl", "default gpu audio window full all"),
+        ("pipit-window", "default sdl default,sdl"),
+    ] {
+        for flag in std::iter::once("").chain(flags.split_whitespace()) {
+            assert!(cases.remove(&(name, flag)), "{name} [{flag}]");
+            let subsystem = match (name, flag) {
+                ("pipit-window", "sdl" | "default,sdl") => "window",
+                ("pipit-sdl", "all" | "full") => "audio,window,full,gpu",
+                ("pipit-sdl", "gpu" | "audio" | "window") => flag,
+                _ => "",
+            };
+            let shader = match (name, flag) {
+                ("pipit-shaderc", _) => "encode",
+                ("pipit-pshd", "all") => "encode,default",
+                ("pipit-pshd", _) => flag,
+                _ => "",
+            };
+            let mut good = format!("pipit-pshd v0|{shader}");
+            if name == "pipit-shaderc" {
+                good += "\npipit-shaderc v0|\nserde_json v0|std\nserde_core v0|";
+            } else if name != "pipit-pshd" {
+                let device = match (name, flag) {
+                    ("pipit-sdl", "default") => "default",
+                    ("pipit-sdl", "all") => "audio,default,window,full,gpu",
+                    _ => subsystem,
+                };
+                good += &format!("\npipit-sdl v0|{device}");
+                if name != "pipit-sdl" {
+                    good += &format!("\n{name} v0|{flag}");
+                }
+            }
+            let mut bad = vec![
+                GPU,
+                CLIENT,
+                "bevy_ecs bevy_app bevy_reflect wgpu-types rodio sdl3-sys alien-host",
+            ];
+            if subsystem.is_empty() {
+                bad.push("cc find-msvc-tools shlex");
+            } else {
+                good += "\ncc v1|\nfind-msvc-tools v0|\nshlex v2|default,std";
+            }
+            reject_additions(name, flag, "all", &good, &bad);
+        }
+    }
+    assert!(cases.is_empty());
+}
+
+#[test]
+fn wrong_subsystem_or_runtime_encoder_is_rejected_at_its_row() {
+    let base = "pipit-window v0|sdl\npipit-sdl v0|window\npipit-pshd v0|\ncc v1|";
+    let check = |tree: &str| validate("pipit-window", "sdl", "all", tree);
+    assert!(check(base).is_ok());
+    for row in [
+        "pipit-sdl v0|audio",
+        "pipit-sdl v0|window,gpu",
+        "pipit-sdl v0|window,unexpected",
+        "pipit-pshd v0|default",
+        "pipit-pshd v0|encode",
+    ] {
+        let error = check(&format!("{base}\n{row}")).unwrap_err();
+        assert_eq!(error.to_string(), format!("unexpected {row}"));
+    }
+}
+
+#[test]
+fn core_only_selections() {
+    for (name, flags) in [("pipit-playback", ""), ("pipit-flow", "")] {
+        let base = format!("{name} v0|{flags}");
+        reject_additions(name, flags, "", &base, &["pipit-foreign rodio"]);
+    }
+    for &(name, flags) in standalone::CASES {
+        for flag in flags {
+            let rows = tree(Path::new("../.."), name, flag, "all").unwrap();
+            reject_additions(
+                name,
+                flag,
+                "all",
+                &rows,
+                &["bevy_ecs wgpu naga winit cpal rodio sdl3-sys pipit-foreign unknown-helper"],
+            );
+        }
+    }
+}
+
+#[test]
+fn scene_rejects_feature_drift_on_each_row() {
+    for flags in ["sdl", "default,sdl"] {
+        let tree = tree(Path::new("../.."), "pipit-2d", flags, "all").unwrap();
+        let check = |data: &str| validate("pipit-2d", flags, "all", data);
+        check(&tree).unwrap();
+        for row in [
+            "pipit-2d v0|",
+            "pipit-sdl v0|window",
+            "pipit-sdl v0|gpu,window,unexpected-device-feature",
+            "pipit-pshd v0|unknown",
+        ] {
+            assert!(check(&format!("{tree}\n{row}")).is_err(), "{row}");
+        }
+    }
+}

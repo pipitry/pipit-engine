@@ -1,0 +1,32 @@
+[package]
+name = "pipit-2d"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Backend-independent 2D cameras and sprite batching with an optional SDL3 renderer"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+license-file = "LICENSE"
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "2d", "sprites", "pipit"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+sdl = ["dep:pipit-sdl"]
+
+[dependencies]
+pipit-sdl = { workspace = true, optional = true, features = ["gpu", "window"] }
+bytemuck = { workspace = true }
+
+[[example]]
+name = "scene_metal"
+required-features = ["sdl"]

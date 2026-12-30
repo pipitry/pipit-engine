@@ -1,0 +1,270 @@
+//! Bounded workspace graph, shared verbatim by the offline auditor and Kani.
+//! Bit i denotes the package at index i. No allocator, filesystem or Cargo types.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Core,
+    Extension,
+    Facade,
+    Host,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Release {
+    Ready,
+    PendingReview,
+}
+
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub kind: Kind,
+    pub release: Release,
+    /// Index of the family root. Only used for extensions.
+    pub family: usize,
+    pub dependencies: u64,
+    /// Family root indices, not dependency aliases.
+    pub declared: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fault {
+    InvalidIndex,
+    CoreBoundary(usize, usize),
+    HostBoundary(usize, usize),
+    FacadeBoundary(usize, usize),
+    Pending(usize, usize),
+    Undeclared(usize, usize),
+    Unused(usize, usize),
+    Cycle(usize),
+}
+
+fn edges(nodes: &[Node], source: usize) -> Result<(), Fault> {
+    let node = nodes[source];
+    let mut used = 0;
+    for (target, dep) in nodes.iter().enumerate() {
+        if node.dependencies & (1 << target) == 0 {
+            continue;
+        }
+        if node.kind == Kind::Core && dep.kind != Kind::Core {
+            return Err(Fault::CoreBoundary(source, target));
+        }
+        if node.kind != Kind::Host && dep.kind == Kind::Facade {
+            return Err(Fault::FacadeBoundary(source, target));
+        }
+        if node.kind != Kind::Host && dep.kind == Kind::Host {
+            return Err(Fault::HostBoundary(source, target));
+        }
+        if node.release == Release::Ready && dep.release == Release::PendingReview {
+            return Err(Fault::Pending(source, target));
+        }
+        if node.kind == Kind::Extension && dep.kind == Kind::Extension && node.family != dep.family
+        {
+            let bit = 1 << dep.family;
+            if node.declared & bit == 0 {
+                return Err(Fault::Undeclared(source, target));
+            }
+            used |= bit;
+        }
+    }
+    let unused = node.declared & !used;
+    if unused != 0 {
+        return Err(Fault::Unused(source, unused.trailing_zeros() as usize));
+    }
+    Ok(())
+}
+
+/// Return package indices in dependency-first order, breaking ties by input
+/// index. Reject invalid masks before any indexing or shifts. The same check
+/// runs on the family quotient to catch cycles split over independent helpers.
+pub fn validate<const N: usize>(nodes: &[Node]) -> Result<[usize; N], Fault> {
+    let count = nodes.len();
+    if count > N || count > u64::BITS as usize {
+        return Err(Fault::InvalidIndex);
+    }
+    for node in nodes {
+        if node.family >= count || count < 64 && (node.dependencies | node.declared) >> count != 0 {
+            return Err(Fault::InvalidIndex);
+        }
+    }
+    for i in 0..count {
+        edges(nodes, i)?;
+    }
+    let mut order = [0; N];
+    let mut done = 0u64;
+    for slot in &mut order[..count] {
+        let mut next = None;
+        for (i, node) in nodes.iter().enumerate() {
+            if done & (1 << i) == 0 && node.dependencies & !done == 0 {
+                next = Some(i);
+                break;
+            }
+        }
+        let i = next.ok_or_else(|| Fault::Cycle((!done).trailing_zeros() as usize))?;
+        done |= 1 << i;
+        *slot = i;
+    }
+    Ok(order)
+}
+
+// Independent reachability oracle: each round adds one hop. Any reachable
+// pair has a simple path of length < N (a shortest cycle has length <= N).
+#[cfg(kani)]
+const SIZE: usize = 3;
+
+#[cfg(kani)]
+fn symbolic() -> [Node; SIZE] {
+    core::array::from_fn(|_| Node {
+        kind: if kani::any() {
+            Kind::Core
+        } else if kani::any() {
+            Kind::Extension
+        } else if kani::any() {
+            Kind::Facade
+        } else {
+            Kind::Host
+        },
+        release: if kani::any() {
+            Release::Ready
+        } else {
+            Release::PendingReview
+        },
+        family: usize::from(kani::any::<u8>() % 3),
+        dependencies: u64::from(kani::any::<u8>() & 7),
+        declared: u64::from(kani::any::<u8>() & 7),
+    })
+}
+
+#[cfg(kani)]
+fn reaches(nodes: &[Node; SIZE], from: usize, to: usize) -> bool {
+    let mut seen = nodes[from].dependencies;
+    for _ in 1..SIZE {
+        let previous = seen;
+        for (i, node) in nodes.iter().enumerate() {
+            if previous & (1 << i) != 0 {
+                seen |= node.dependencies;
+            }
+        }
+    }
+    seen & (1 << to) != 0
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_core_never_reaches_extension_or_host() {
+    let nodes = symbolic();
+    let result = validate::<SIZE>(&nodes);
+    kani::cover!(matches!(result, Err(Fault::CoreBoundary(..))));
+    if result.is_ok() {
+        let mut nontrivial = false;
+        for (i, node) in nodes.iter().enumerate() {
+            for (j, dep) in nodes.iter().enumerate() {
+                if node.kind == Kind::Core && reaches(&nodes, i, j) {
+                    assert!(dep.kind == Kind::Core);
+                    nontrivial |= node.dependencies & (1 << j) == 0;
+                }
+            }
+        }
+        kani::cover!(nontrivial);
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_extension_dag_acyclic_and_topo_order() {
+    let nodes = symbolic();
+    let result = validate::<SIZE>(&nodes);
+    kani::cover!(matches!(result, Err(Fault::Cycle(_))));
+    if let Ok(order) = result {
+        let mut position = [SIZE; SIZE];
+        for (i, &id) in order.iter().enumerate() {
+            assert!(position[id] == SIZE);
+            position[id] = i;
+        }
+        for (i, node) in nodes.iter().enumerate() {
+            assert!(position[i] < SIZE && !reaches(&nodes, i, i));
+            for j in 0..SIZE {
+                if node.dependencies & (1 << j) != 0 {
+                    assert!(position[j] < position[i]);
+                }
+            }
+        }
+        kani::cover!(
+            nodes[0].kind == Kind::Extension
+                && nodes[0].dependencies == 2
+                && nodes[1].kind == Kind::Extension
+                && nodes[1].dependencies == 4
+        );
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_cross_extension_edges_explicitly_declared() {
+    let nodes = symbolic();
+    let result = validate::<SIZE>(&nodes);
+    kani::cover!(matches!(result, Err(Fault::Undeclared(..))));
+    if result.is_ok() {
+        let mut cross = false;
+        for node in nodes {
+            for (j, dep) in nodes.iter().enumerate() {
+                if node.kind == Kind::Extension
+                    && dep.kind == Kind::Extension
+                    && node.family != dep.family
+                    && node.dependencies & (1 << j) != 0
+                {
+                    assert!(node.declared & (1 << dep.family) != 0);
+                    cross = true;
+                }
+            }
+        }
+        kani::cover!(cross);
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_facade_is_above_core_and_extensions() {
+    let nodes = symbolic();
+    let result = validate::<SIZE>(&nodes);
+    kani::cover!(matches!(result, Err(Fault::FacadeBoundary(..))));
+    if result.is_ok() {
+        for (i, node) in nodes.iter().enumerate() {
+            for (j, dep) in nodes.iter().enumerate() {
+                if node.kind != Kind::Host && reaches(&nodes, i, j) {
+                    assert!(matches!(dep.kind, Kind::Core | Kind::Extension));
+                }
+            }
+        }
+        kani::cover!(
+            nodes[0].kind == Kind::Facade
+                && nodes[1].kind == Kind::Extension
+                && nodes[2].kind == Kind::Core
+                && nodes[0].dependencies == 6
+        );
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_release_license_monotonicity() {
+    let nodes = symbolic();
+    let result = validate::<SIZE>(&nodes);
+    kani::cover!(matches!(result, Err(Fault::Pending(..))));
+    if result.is_ok() {
+        let mut trusted = false;
+        for (i, node) in nodes.iter().enumerate() {
+            for (j, dep) in nodes.iter().enumerate() {
+                if node.release == Release::Ready && reaches(&nodes, i, j) {
+                    assert!(dep.release == Release::Ready);
+                    trusted |= node.dependencies & (1 << j) == 0;
+                }
+            }
+        }
+        kani::cover!(trusted);
+    }
+}

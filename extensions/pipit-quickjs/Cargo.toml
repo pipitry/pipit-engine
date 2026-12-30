@@ -1,0 +1,39 @@
+[package]
+name = "pipit-quickjs"
+version.workspace = true
+edition = "2024"
+rust-version = "1.99"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+description = "Isolated JavaScript realms and deterministic ES module bundles for Pipit"
+keywords = ["game-engine", "javascript", "quickjs", "scripting", "pipit"]
+categories = ["game-development", "embedded", "compilers"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = []
+release = "ready"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+checksum = ["dep:blake3"]
+runtime = ["checksum", "dep:quickjs-oxide"]
+build = ["checksum", "dep:quickjs-oxide"]
+serde = ["runtime", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+quickjs-oxide = { version = "0.6.0", default-features = false, optional = true }
+blake3 = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[[example]]
+name = "embed"
+required-features = ["runtime", "build"]

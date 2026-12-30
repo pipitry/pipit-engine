@@ -1,0 +1,49 @@
+[package]
+name = "pipit-ui"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Retained UI runtime, clipped 2D instances and incremental R8 text uploads"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+readme = "README.md"
+publish = true
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["pipit", "ui", "graphics", "game-engine"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = []
+release = "ready"
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+hot-reload = []
+ttf = ["dep:cc"]
+sdl = ["dep:pipit-sdl"]
+
+[dependencies]
+bytemuck = { workspace = true }
+pipit-css = { workspace = true }
+pipit-sdl = { workspace = true, features = ["gpu"], optional = true }
+pipit-ui-macros = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+slotmap = { workspace = true }
+smallvec = { workspace = true }
+taffy = { workspace = true }
+
+[build-dependencies]
+cc = { workspace = true, optional = true }
+
+[[example]]
+name = "hud"
+required-features = ["ttf"]

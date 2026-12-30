@@ -1,0 +1,94 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/pipit-2d",
+    "crates/pipit-core",
+    "crates/pipit-ecs",
+    "crates/pipit-flow",
+    "crates/pipit-full",
+    "crates/pipit-headless",
+    "crates/pipit-playback",
+    "crates/pipit-pshd",
+    "crates/pipit-sdl",
+    "crates/pipit-window",
+    "crates/pipit-engine",
+    "extensions/pipit-addressables",
+    "extensions/pipit-audio",
+    "extensions/pipit-mod",
+    "extensions/pipit-particles",
+    "extensions/pipit-physics",
+    "extensions/pipit-quickjs",
+    "extensions/pipit-save",
+    "extensions/pipit-ui",
+    "extensions/pipit-ui/crates/css",
+    "extensions/pipit-ui/crates/macros",
+    "tools/pipit-shaderc",
+    "tools/pipit-xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+cc = { version = "1", default-features = false }
+regex = "1"
+semver = "1"
+rustc_lexer = "0.1"
+shlex = "2"
+toml = { version = "~1.1.8", default-features = false, features = ["parse", "serde", "std"] }
+anyhow = "1"
+bytemuck = { version = "1.21", features = ["derive"] }
+allocation-counter = "=0.8.1"
+trybuild = "=1.0.128"
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+stateright = { version = "=0.31.0", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+quote = "1.0"
+syn = { version = "2.0", features = ["full", "extra-traits"] }
+ron = "0.12.2"
+image = { version = "0.25", default-features = false }
+
+slotmap = "1.1"
+smallvec = { version = "1.16.1", features = ["serde"] }
+taffy = { version = "0.14", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size", "calc"] }
+blake3 = "1.8.7"
+sha2 = "0.10"
+rusqlite = "0.40.1"
+
+pipit-2d = { version = "0.1.0", path = "crates/pipit-2d", default-features = false }
+pipit-core = { version = "0.1.0", path = "crates/pipit-core", default-features = false }
+pipit-ecs = { version = "0.1.0", path = "crates/pipit-ecs", default-features = false }
+pipit-flow = { version = "0.1.0", path = "crates/pipit-flow", default-features = false }
+pipit-full = { version = "0.1.0", path = "crates/pipit-full", default-features = false }
+pipit-headless = { version = "0.1.0", path = "crates/pipit-headless", default-features = false }
+pipit-playback = { version = "0.1.0", path = "crates/pipit-playback", default-features = false }
+pipit-pshd = { version = "0.1.0", path = "crates/pipit-pshd", default-features = false }
+pipit-sdl = { version = "0.1.0", path = "crates/pipit-sdl", default-features = false }
+pipit-window = { version = "0.1.0", path = "crates/pipit-window", default-features = false }
+pipit-addressables = { version = "0.1.0", path = "extensions/pipit-addressables", default-features = false }
+pipit-audio = { version = "0.1.0", path = "extensions/pipit-audio", default-features = false }
+pipit-mod = { version = "0.1.0", path = "extensions/pipit-mod", default-features = false }
+pipit-particles = { version = "0.1.0", path = "extensions/pipit-particles", default-features = false }
+pipit-physics = { version = "0.1.0", path = "extensions/pipit-physics", default-features = false }
+pipit-quickjs = { version = "0.1.0", path = "extensions/pipit-quickjs", default-features = false }
+pipit-save = { version = "0.1.0", path = "extensions/pipit-save", default-features = false }
+pipit-ui = { version = "0.1.0", path = "extensions/pipit-ui", default-features = false }
+pipit-css = { version = "0.1.0", path = "extensions/pipit-ui/crates/css", default-features = false }
+pipit-ui-macros = { version = "0.1.0", path = "extensions/pipit-ui/crates/macros", default-features = false }
+
+[workspace.lints.rust]
+warnings = { level = "deny", priority = -1 }
+unsafe_op_in_unsafe_fn = "forbid"
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(kani)'] }
+
+[workspace.lints.clippy]
+dbg_macro = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+mem_forget = "deny"
+allow_attributes_without_reason = "deny"
+
+[profile.dev]
+debug = 0

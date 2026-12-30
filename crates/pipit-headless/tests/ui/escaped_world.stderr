@@ -1,0 +1,12 @@
+error[E0597]: `runner` does not live long enough
+ --> tests/ui/escaped_world.rs:8:9
+  |
+5 |     let view = {
+  |         ---- borrow later stored here
+6 |         let plan = Schedule::<_, _, ()>::new([0]).unwrap();
+7 |         let runner = EngineRunner::new(Duration::ZERO, 1_u64, plan);
+  |             ------ binding `runner` declared here
+8 |         runner.world()
+  |         ^^^^^^ borrowed value does not live long enough
+9 |     };
+  |     - `runner` dropped here while still borrowed

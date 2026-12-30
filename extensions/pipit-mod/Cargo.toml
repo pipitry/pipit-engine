@@ -1,0 +1,33 @@
+[package]
+name = "pipit-mod"
+version.workspace = true
+edition = "2024"
+rust-version = "1.99"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+description = "Deterministic extension loading, registries and bounded script contracts for Pipit"
+keywords = ["game-engine", "scripting", "modding", "pipit"]
+categories = ["game-development"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = ["pipit-quickjs"]
+release = "ready"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+pipit-quickjs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+sha2 = { workspace = true }
+semver = { workspace = true }

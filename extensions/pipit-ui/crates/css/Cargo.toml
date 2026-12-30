@@ -1,0 +1,29 @@
+[package]
+name = "pipit-css"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Strict, fail-fast Game CSS engine for Pipit UI v2"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["css", "ui", "game-engine", "pipit"]
+categories = ["game-development", "gui"]
+
+[package.metadata.pipit]
+kind = "extension-helper"
+family = "pipit-ui"
+requires_extensions = []
+release = "ready"
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }

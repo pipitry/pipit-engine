@@ -1,0 +1,28 @@
+[package]
+name = "pipit-headless"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Caller-driven fixed ticks and low-power wake decisions for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["ecs", "simulation", "timing", "pipit"]
+categories = ["game-development", "simulation"]
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dependencies]
+pipit-core = { workspace = true }
+pipit-ecs = { workspace = true }
+
+[dev-dependencies]
+allocation-counter = { workspace = true }
+trybuild = { workspace = true }

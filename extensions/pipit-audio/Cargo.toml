@@ -1,0 +1,34 @@
+[package]
+name = "pipit-audio"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Bounded PCM mixing and demand-driven audio playback for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "audio", "mixer", "sdl3", "pipit"]
+categories = ["game-development", "multimedia::audio"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = []
+release = "ready"
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+vorbis = ["dep:lewton"]
+sdl = ["pipit-sdl/audio"]
+
+[dependencies]
+pipit-sdl = { workspace = true }
+lewton = { version = "0.10.2", optional = true }

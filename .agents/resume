@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unset CARGO_TARGET_DIR
+export SDL_AUDIO_DRIVER=dummy
+"${PIPIT_CARGO:-cargo}" metadata --locked --offline --no-deps --format-version 1 >/dev/null

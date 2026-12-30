@@ -1,0 +1,68 @@
+1 | Invariant: arena identities exhausted. | crates/pipit-2d/src/native/arena.rs | .expect("arena identities exhausted");
+1 | Invariant: slot generation exhausted. | crates/pipit-2d/src/native/arena.rs | .expect("slot generation exhausted");
+1 | Invariant: finite depth. | crates/pipit-2d/src/native/batch.rs | .then_with(|| a.z.partial_cmp(&b.z).expect("finite depth"))
+1 | Invariant: live child. | crates/pipit-2d/src/native/hierarchy.rs | let node = self.nodes.remove(id.0).expect("live child");
+1 | Invariant: live parent. | crates/pipit-2d/src/native/hierarchy.rs | let p = self.nodes.get(parent.0).expect("live parent");
+1 | Invariant: live node. | crates/pipit-2d/src/native/hierarchy.rs | let node = self.nodes.get_mut(id.0).expect("live node");
+1 | Invariant: texture revisions exhausted. | crates/pipit-2d/src/native/resources.rs | .expect("texture revisions exhausted");
+1 | Invariant: encoded texture. | crates/pipit-2d/src/native/sdl/assets.rs | self.images.get_mut(id).expect("encoded texture").ready = false;
+1 | Invariant: registry exclusively borrowed through submit. | crates/pipit-2d/src/native/sdl/assets.rs | .expect("registry exclusively borrowed through submit");
+1 | Invariant: pending upload. | crates/pipit-2d/src/native/sdl/assets.rs | self.images.get_mut(&id).expect("pending upload").ready = true;
+1 | Invariant: submitted stream. | crates/pipit-2d/src/native/sdl/assets.rs | .expect("submitted stream");
+1 | Invariant: validated FIFO prefix. | crates/pipit-2d/src/native/sdl/capture.rs | .expect("validated FIFO prefix");
+2 | Kani proof: prefix length is bounded by the assumed limit. | crates/pipit-core/src/render_budget.rs | let prefix = instance_upload(0, first, limit).unwrap();
+1 | Invariant: command pool. | crates/pipit-ecs/src/commands.rs | let pool = data.downcast_mut::<VecDeque<F>>().expect("command pool");
+1 | Invariant: queued command. | crates/pipit-ecs/src/commands.rs | let run = pool.pop_front().expect("queued command");
+1 | Invariant: allocator identities exhausted. | crates/pipit-ecs/src/entities.rs | .expect("allocator identities exhausted");
+1 | Invariant: message sequence exhausted. | crates/pipit-ecs/src/messages.rs | let next = seq.checked_add(1).expect("message sequence exhausted");
+1 | Invariant: message stream. | crates/pipit-ecs/src/messages.rs | .expect("message stream")
+1 | Invariant: registered sparse set. | crates/pipit-ecs/src/query.rs | data.downcast_mut().expect("registered sparse set")
+1 | Invariant: registered type. | crates/pipit-ecs/src/registry.rs | .expect("registered type"),
+1 | Invariant: table identities exhausted. | crates/pipit-ecs/src/table.rs | owner: claim_id(&NEXT_TABLE).expect("table identities exhausted"),
+1 | Invariant: change clock exhausted. | crates/pipit-ecs/src/world.rs | self.tick.0 = self.tick.0.checked_add(1).expect("change clock exhausted");
+1 | Invariant: component column. | crates/pipit-ecs/src/world.rs | .expect("component column");
+1 | Invariant: accumulate funded every pass. | crates/pipit-headless/src/runner.rs | credit = clock::consume(credit).expect("accumulate funded every pass");
+1 | Invariant: acquired command. | crates/pipit-sdl/src/graphics/queue.rs | self.cmd.as_mut().expect("acquired command"),
+1 | Invariant: dirty frame. | crates/pipit-sdl/src/native/graphics/present.rs | let src = source.expect("dirty frame");
+1 | Invariant: owned reservation. | crates/pipit-sdl/src/ring.rs | .recycle(self.reserved.take().expect("owned reservation"));
+1 | Invariant: front still owned. | crates/pipit-sdl/src/ring.rs | let completed = self.queue.pop_front().expect("front still owned");
+1 | Invariant: recording. | crates/pipit-sdl/src/ring.rs | self.command.as_mut().expect("recording"),
+1 | Invariant: reserved. | crates/pipit-sdl/src/ring.rs | ring.reserved.as_mut().expect("reserved"),
+1 | Invariant: recording. | crates/pipit-sdl/src/ring.rs | let fence = ring.gpu.submit(self.command.take().expect("recording"))?;
+1 | Invariant: reserved. | crates/pipit-sdl/src/ring.rs | buffers: ring.reserved.take().expect("reserved"),
+1 | Only complete UTF-8 scalars enter the input buffer. | crates/pipit-window/src/input.rs | str::from_utf8(&self.bytes[..self.len]).unwrap()
+1 | Key labels contain only ASCII digits and prefixes. | crates/pipit-window/src/input/codes.rs | str::from_utf8(&NAMES[id as usize][5 - digits..]).unwrap()
+1 | Invariant: preparation generations exhausted. | extensions/pipit-addressables/src/readiness.rs | .expect("preparation generations exhausted"),
+1 | Invariant: camera activations exhausted. | extensions/pipit-addressables/src/readiness.rs | .expect("camera activations exhausted");
+1 | Invariant: asset store identities exhausted. | extensions/pipit-addressables/src/store.rs | .expect("asset store identities exhausted");
+1 | Invariant: asset revisions exhausted. | extensions/pipit-addressables/src/store.rs | .expect("asset revisions exhausted")
+1 | The checked page header covers the eight-byte field. | extensions/pipit-audio/src/vorbis.rs | let page = u64::from_le_bytes(header[6..14].try_into().unwrap());
+1 | take returns exactly four bytes or propagates an error. | extensions/pipit-particles/src/format.rs | let length = u32::from_be_bytes(take(&mut cursor, 4)?.try_into().unwrap()) as usize;
+1 | take returns exactly four bytes or propagates an error. | extensions/pipit-particles/src/format.rs | Ok(u32::from_le_bytes(take(cursor, 4)?.try_into().unwrap()))
+1 | Invariant: unrepresentable affine inverse. | extensions/pipit-physics/src/math/transform.rs | self.try_inverse().expect("unrepresentable affine inverse")
+4 | Lexer loop checks for remaining input at a character boundary. | extensions/pipit-ui/crates/css/src/lexer.rs | let ch = input[*pos..].chars().next().unwrap();
+2 | Empty token lists are rejected before this slice. | extensions/pipit-ui/crates/css/src/parser.rs | input[val_tokens.first().unwrap().start..val_tokens.last().unwrap().end].trim();
+1 | Invariant: selector has at least one part. | extensions/pipit-ui/crates/css/src/selector.rs | self.parts.last().expect("selector has at least one part")
+1 | The selector parser requires a nonempty token list. | extensions/pipit-ui/crates/css/src/selector.rs | let last = tokens.last().unwrap();
+1 | A parsed Rust path has at least one segment. | extensions/pipit-ui/crates/macros/src/template_attrs.rs | let variant = segs.last().unwrap();
+1 | The attribute was validated for the delimiter before expansion. | extensions/pipit-ui/crates/macros/src/template_control.rs | let (item_var, list_path) = for_attr.value.split_once(" in ").unwrap();
+1 | The empty keyframe case returns before interpolation. | extensions/pipit-ui/src/dom/anim.rs | let mut next_stop = kf.stops.last().unwrap();
+1 | Invariant: keyed items must mount unique direct children. | extensions/pipit-ui/src/dom/component.rs | .expect("keyed items must mount unique direct children");
+1 | Test-only document helper loads a literal CSS fixture. | extensions/pipit-ui/src/dom/hardening.rs | doc.add_css("clip.css", css).unwrap();
+1 | Invariant: static Sheet must be validated at compile time. | extensions/pipit-ui/src/dom/sheet.rs | .expect("static Sheet must be validated at compile time"),
+1 | Invariant: rows must mount unique direct children. | extensions/pipit-ui/src/kit/virtual_list.rs | .expect("rows must mount unique direct children");
+1 | Invariant: UI host generation exhausted. | extensions/pipit-ui/src/surface/mod.rs | .expect("UI host generation exhausted");
+1 | The classifier iterates only entries from the same source map. | tools/pipit-xtask/src/guards/duplication.rs | let (_, src) = lookup(path).unwrap();
+1 | Duplicate groups contain at least two sites. | tools/pipit-xtask/src/guards/duplication.rs | let (a, b) = (&sites[0], sites.last().unwrap());
+1 | Splitting a string always yields at least one piece. | tools/pipit-xtask/src/guards/mod.rs | let name = path.rsplit('/').next().unwrap();
+1 | Capture zero is the full match. | tools/pipit-xtask/src/guards/mod.rs | let m = c.get(0).unwrap();
+1 | The pattern requires either a named scope or an impl header. | tools/pipit-xtask/src/guards/mod.rs | .unwrap()
+2 | The parser checks for a nonempty cursor before advancing. | tools/pipit-xtask/src/guards/modules.rs | input.step(|c| Ok(((), c.token_tree().unwrap().1)))?;
+1 | Static regular expressions are exercised in the gate suite. | tools/pipit-xtask/src/lib.rs | std::sync::LazyLock::new(|| regex::Regex::new($pat).unwrap());
+1 | The child was spawned with piped standard input. | tools/pipit-xtask/src/repo.rs | let mut input = child.stdin.take().unwrap();
+1 | The child was spawned with piped standard output. | tools/pipit-xtask/src/repo.rs | let mut reader = BufReader::new(child.stdout.take().unwrap());
+1 | Splitting a string always yields at least one piece. | tools/pipit-xtask/src/repo.rs | let mut name = program.rsplit('/').next().unwrap();
+1 | Splitting a string always yields at least one piece. | tools/pipit-xtask/src/repo.rs | name = command.rsplit('/').next().unwrap();
+1 | Masking replaces entire tokens with ASCII and preserves UTF-8. | tools/pipit-xtask/src/source.rs | String::from_utf8(out).unwrap()
+1 | Capture zero is the full match. | tools/pipit-xtask/src/source.rs | let m = c.get(0).unwrap();
+1 | Function names are a mandatory capture. | tools/pipit-xtask/src/source.rs | c.get(1).unwrap().as_str(),

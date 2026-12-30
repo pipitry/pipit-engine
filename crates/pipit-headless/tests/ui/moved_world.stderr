@@ -1,0 +1,15 @@
+error[E0382]: use of moved value: `world`
+ --> tests/ui/moved_world.rs:8:10
+  |
+5 |     let world = String::new();
+  |         ----- move occurs because `world` has type `String`, which does not implement the `Copy` trait
+6 |     let plan = Schedule::<_, _, ()>::new([0]).unwrap();
+7 |     let _runner = EngineRunner::new(Duration::ZERO, world, plan);
+  |                                                     ----- value moved here
+8 |     drop(world);
+  |          ^^^^^ value used here after move
+  |
+help: consider cloning the value if the performance cost is acceptable
+  |
+7 |     let _runner = EngineRunner::new(Duration::ZERO, world.clone(), plan);
+  |                                                          ++++++++

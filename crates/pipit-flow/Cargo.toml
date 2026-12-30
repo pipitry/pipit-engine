@@ -1,0 +1,26 @@
+[package]
+name = "pipit-flow"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Deterministic typed flows and event dispatch for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "state-machine", "simulation", "pipit"]
+categories = ["game-development"]
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+ron = { workspace = true }

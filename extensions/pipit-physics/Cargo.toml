@@ -1,0 +1,33 @@
+[package]
+name = "pipit-physics"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Deterministic Q12.20 fixed-point 2D motion, swept AABB collision and fixed-timestep ECS primitives for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "physics", "2d", "fixed-point", "deterministic"]
+categories = ["game-development", "simulation"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = []
+release = "ready"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+pipit-ecs = { workspace = true }
+pipit-core = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

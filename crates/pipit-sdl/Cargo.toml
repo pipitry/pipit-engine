@@ -1,0 +1,53 @@
+[package]
+name = "pipit-sdl"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Bounded SDL3 graphics, compute, window input and audio streaming for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["pipit", "sdl3", "graphics", "audio", "window"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+gpu = ["dep:cc"]
+audio = ["dep:cc"]
+window = ["dep:cc"]
+full = ["gpu", "audio", "window"]
+
+[dependencies]
+pipit-pshd = { workspace = true }
+
+[build-dependencies]
+cc = { workspace = true, optional = true }
+
+[[example]]
+name = "offscreen"
+required-features = ["gpu"]
+
+[[example]]
+name = "audio"
+required-features = ["audio"]
+
+[[example]]
+name = "window"
+required-features = ["window"]
+
+[[example]]
+name = "graphics"
+required-features = ["gpu"]
+
+[[example]]
+name = "executors"
+required-features = ["gpu"]

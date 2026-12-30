@@ -1,0 +1,44 @@
+[package]
+name = "pipit-particles"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Deterministic 2D particle simulation, typed assets and optional GPU rendering for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "particles", "2d", "gpu", "pipit"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.pipit]
+kind = "extension"
+requires_extensions = []
+release = "ready"
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+sdl = ["dep:pipit-sdl", "pipit-sdl/gpu"]
+
+[dependencies]
+pipit-sdl = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+image = { workspace = true, features = ["png"] }
+bytemuck = { workspace = true }
+
+[[example]]
+name = "particle_metal"
+required-features = ["sdl"]
+
+[[example]]
+name = "particle_bench_native"
+required-features = ["sdl"]

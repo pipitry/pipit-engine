@@ -1,0 +1,27 @@
+[package]
+name = "pipit-window"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Cross-platform thin window and lifecycle integration for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["pipit", "sdl3", "window", "ios", "uikit"]
+categories = ["game-development", "gui"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+sdl = ["pipit-sdl/window"]
+
+[dependencies]
+pipit-sdl = { workspace = true }

@@ -1,0 +1,24 @@
+[package]
+name = "pipit-ecs"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Typed columnar entity tables and deterministic staged systems for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["ecs", "soa", "simulation", "pipit"]
+categories = ["game-development", "data-structures"]
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+allocation-counter = { workspace = true }
+trybuild = { workspace = true }

@@ -1,0 +1,26 @@
+[package]
+name = "pipit-playback"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Renderer-agnostic animation playback snapshot and event data for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "animation", "playback", "serialization", "pipit"]
+categories = ["game-development"]
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

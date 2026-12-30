@@ -1,0 +1,251 @@
+//! Single-threaded runtime. Each instance owns a distinct heap and realm.
+mod host;
+mod loader;
+mod transfer;
+
+use crate::{Bundle, JsError, SandboxLimits, bundle, engine};
+use quickjs_oxide::engine::api::core as vm;
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use vm::{Context, FunctionOptions, ObjectRef, PromiseState, Runtime, RuntimeConfig, RuntimeError};
+
+pub use host::{LogEntry, LogLevel, PipitHost};
+pub use loader::VirtualModuleLoader;
+pub use vm::{HostFunction, JsResult, JsString, NativeErrorKind, Scope, TypedArrayKind, Value};
+
+/// Oxide has exactly one realm per runtime. Create a separate instance per trust domain.
+pub type JsRealm = JsRuntime;
+
+pub struct JsRuntime {
+    context: Context,
+    services: host::Services,
+    loader: VirtualModuleLoader,
+    namespaces: Rc<RefCell<BTreeMap<String, ObjectRef>>>,
+    evaluations: BTreeMap<String, ObjectRef>,
+    failed: std::cell::Cell<bool>,
+    #[cfg(feature = "serde")]
+    json: transfer::Json,
+}
+
+impl JsRuntime {
+    pub fn new(limits: SandboxLimits) -> Result<Self, JsError> {
+        Self::with_host(PipitHost {
+            limits,
+            ..PipitHost::default()
+        })
+    }
+    pub fn with_host(host: PipitHost) -> Result<Self, JsError> {
+        let mut config = RuntimeConfig::default();
+        config.options.heap.max_bytes = host.limits.memory_bytes;
+        config.options.stack_limit = host.limits.stack_registers;
+        config.options.native_depth_limit = host.limits.native_depth;
+        let services = host::Services::new(host);
+        let runtime =
+            Runtime::try_with_host_config(services.clone(), config).map_err(|e| match e {
+                RuntimeError::OutOfMemory => JsError::MemoryLimit,
+                _ => JsError::Host(e.to_string()),
+            })?;
+        let context = runtime.context();
+        let loader = VirtualModuleLoader::default();
+        let report = |e| engine::error(&runtime, "init", e);
+        runtime.set_can_block(false).map_err(report)?;
+        runtime.set_module_loader(loader.clone()).map_err(report)?;
+        services.console(&context).map_err(report)?;
+        let namespaces = Rc::new(RefCell::new(BTreeMap::new()));
+        let output = namespaces.clone();
+        let capture = context
+            .new_function(
+                FunctionOptions::new("capture"),
+                move |scope: &mut Scope<'_>| {
+                    if let (Value::String(name), Value::Object(namespace)) =
+                        (scope.arg(0), scope.arg(1))
+                    {
+                        output.borrow_mut().insert(name.to_utf8_lossy(), namespace);
+                    }
+                    Ok(Value::Undefined)
+                },
+            )
+            .map_err(report)?;
+        context
+            .define_module(
+                ":capture",
+                vec![("capture".into(), Value::Object(capture.into_object()))],
+            )
+            .map_err(report)?;
+        Ok(Self {
+            #[cfg(feature = "serde")]
+            json: transfer::Json::new(&context).map_err(report)?,
+            context,
+            services,
+            loader,
+            namespaces,
+            evaluations: BTreeMap::new(),
+            failed: std::cell::Cell::new(false),
+        })
+    }
+
+    fn turn<T>(
+        &self,
+        name: &str,
+        body: impl FnOnce(&Context) -> JsResult<T>,
+    ) -> Result<T, JsError> {
+        if self.failed.get() {
+            return Err(JsError::Host("discard failed realm".into()));
+        }
+        self.services.begin()?;
+        // A host closure can unwind. Never enter that runtime again: the
+        // engine explicitly marks a callback panic as poisoning the realm.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(&self.context)))
+            .map_err(|_| {
+                self.failed.set(true);
+                JsError::Host("engine or host callback panicked; discard realm".into())
+            })?;
+        let denied = self.loader.take_denied();
+        if self.services.expired() {
+            return Err(JsError::Timeout);
+        }
+        if let Some(e) = denied {
+            return Err(e);
+        }
+        result.map_err(|e| engine::error(self.context.runtime(), name, e))
+    }
+
+    pub fn set_virtual_time_ms(&mut self, time: i64) {
+        self.services.set_clock(time);
+    }
+    pub fn take_logs(&mut self) -> Vec<LogEntry> {
+        self.services.take_logs()
+    }
+
+    pub fn eval_script(&mut self, name: &str, source: &str) -> Result<Value, JsError> {
+        if name.starts_with(':') {
+            return Err(JsError::ForbiddenImport(name.into()));
+        }
+        if source.len() > bundle::MAX_BYTES {
+            return Err(JsError::MemoryLimit);
+        }
+        let options = vm::EvalOptions::new(name).transient();
+        self.turn(name, |cx| cx.eval_with_options(source, &options))
+    }
+    pub fn load_bundle(&mut self, bundle: &Bundle) -> Result<(), JsError> {
+        self.loader.bundle(bundle)
+    }
+    pub fn modules(&self) -> &VirtualModuleLoader {
+        &self.loader
+    }
+    /// Explicitly grant a read-only virtual source. No replacement after mounting.
+    pub fn mount_module(&mut self, name: &str, source: &str) -> Result<(), JsError> {
+        self.loader.mount(name, source)
+    }
+    pub fn register_host_module(
+        &mut self,
+        name: &str,
+        exports: Vec<(String, Value)>,
+    ) -> Result<(), JsError> {
+        self.loader.vacant(name)?;
+        self.turn(name, |cx| cx.define_module(name, exports))?;
+        self.loader.add_native(name);
+        Ok(())
+    }
+    /// Create a function value for a synthetic module without also exposing it globally.
+    pub fn function<A>(
+        &mut self,
+        name: &str,
+        callback: impl HostFunction<A>,
+    ) -> Result<Value, JsError> {
+        self.turn(name, |cx| {
+            cx.new_function(FunctionOptions::new(name), callback)
+                .map(|f| Value::Object(f.into_object()))
+        })
+    }
+    pub fn register_fn<A>(
+        &mut self,
+        name: &str,
+        callback: impl HostFunction<A>,
+    ) -> Result<(), JsError> {
+        self.turn(name, |cx| {
+            cx.define_function(&cx.global_object()?, name, 0, callback)
+                .map(|_| ())
+        })
+    }
+
+    /// Returns the live namespace. On top-level await, drain jobs then retry;
+    /// neither the entry nor its dependencies are evaluated twice.
+    pub fn eval_module(&mut self, name: &str) -> Result<Value, JsError> {
+        if !self.loader.has(name) {
+            return Err(JsError::ForbiddenImport(name.into()));
+        }
+        if !self.evaluations.contains_key(name) {
+            // Only validated ASCII module names can enter these string literals.
+            let source = format!(
+                "import {{capture}} from ':capture'; import * as ns from '{name}'; capture('{name}', ns);"
+            );
+            let promise = self.turn(name, |cx| {
+                let module = cx.compile_module_with_filename(&source, &format!(":entry:{name}"))?;
+                cx.execute_module(&module)
+            })?;
+            let Value::Object(promise) = promise else {
+                return Err(JsError::Host("module promise".into()));
+            };
+            self.evaluations.insert(name.into(), promise);
+        }
+        let state = self
+            .turn(name, |cx| cx.promise_snapshot(&self.evaluations[name]))?
+            .ok_or_else(|| JsError::Host("module promise".into()))?;
+        match state.state() {
+            PromiseState::Pending => Err(JsError::Pending(name.into())),
+            PromiseState::Rejected => Err(engine::error(
+                self.context.runtime(),
+                name,
+                RuntimeError::Exception(state.result().clone()),
+            )),
+            PromiseState::Fulfilled => self
+                .namespaces
+                .borrow()
+                .get(name)
+                .cloned()
+                .map(Value::Object)
+                .ok_or_else(|| JsError::Host("missing namespace".into())),
+        }
+    }
+    pub fn call_global(&mut self, name: &str, args: &[Value]) -> Result<Value, JsError> {
+        self.turn(name, |cx| call(cx, &cx.global_object()?, name, args))
+    }
+    pub fn call_export(
+        &mut self,
+        module: &str,
+        export: &str,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let Value::Object(ns) = self.eval_module(module)? else {
+            return Err(JsError::MissingModule(module.into()));
+        };
+        self.turn(module, |cx| call(cx, &ns, export, args))
+    }
+    /// Run at most max_jobs FIFO jobs, sharing one interrupt and time budget.
+    pub fn drain_jobs(&mut self, max_jobs: usize) -> Result<usize, JsError> {
+        self.turn("jobs", |cx| {
+            let mut ran = 0;
+            while ran < max_jobs
+                && !self.services.expired()
+                && cx.runtime().run_pending_job()?.executed()
+            {
+                ran += 1;
+            }
+            Ok(ran)
+        })
+    }
+}
+
+fn callable(cx: &Context, target: &ObjectRef, name: &str) -> JsResult<vm::CallableRef> {
+    let key = cx.runtime().intern_property_key(name)?;
+    let value = cx.get_property(target, &key)?;
+    if let Value::Object(object) = value
+        && let Some(f) = cx.as_callable(&object)?
+    {
+        return Ok(f);
+    }
+    Err(cx.throw_error(NativeErrorKind::Type, "not callable"))
+}
+fn call(cx: &Context, target: &ObjectRef, name: &str, args: &[Value]) -> JsResult<Value> {
+    cx.call(&callable(cx, target, name)?, Value::Undefined, args)
+}

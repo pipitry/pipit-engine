@@ -1,0 +1,12 @@
+pre-commit:
+  commands:
+    format:
+      run: cargo fmt --all -- --check
+    debt:
+      run: cargo run --locked -p pipit-xtask -- debt
+pre-push:
+  commands:
+    architecture:
+      run: cargo run --locked -p pipit-xtask -- arch
+    packaging:
+      run: cargo run --locked -p pipit-xtask -- publish-check

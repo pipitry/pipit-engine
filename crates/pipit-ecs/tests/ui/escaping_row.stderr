@@ -1,0 +1,10 @@
+error[E0521]: borrowed data escapes outside of closure
+ --> tests/ui/escaping_row.rs:7:32
+  |
+5 |     let mut saved = None;
+  |         --------- `saved` declared here, outside of the closure body
+6 |     let query = world.query2_mut::<u8, u16>().unwrap();
+7 |     query.for_each(|(_, x, _)| saved = Some(x));
+  |                                ^^^^^^^^^^^^^^^ a temporary borrow escapes the closure body here
+  |
+  = help: `saved` is declared outside the closure, so any data borrowed inside the closure cannot be stored into it

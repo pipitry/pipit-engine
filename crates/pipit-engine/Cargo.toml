@@ -1,0 +1,75 @@
+[package]
+name = "pipit-engine"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "An ergonomic, extensible 2D game engine facade built on Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["game-engine", "2d"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "pipit_engine"
+
+[package.metadata.pipit]
+kind = "facade"
+
+[features]
+default = []
+flow = ["dep:pipit-flow"]
+ecs = ["dep:pipit-ecs"]
+window = ["dep:pipit-window"]
+playback = ["dep:pipit-playback"]
+pshd = ["dep:pipit-pshd"]
+full = ["dep:pipit-full"]
+ui = ["dep:pipit-ui"]
+audio = ["dep:pipit-audio"]
+physics = ["dep:pipit-physics"]
+particles = ["dep:pipit-particles"]
+save = ["dep:pipit-save"]
+addressables = ["dep:pipit-addressables"]
+quickjs = ["dep:pipit-quickjs"]
+mod = ["dep:pipit-mod"]
+full-core = ["flow", "ecs", "window", "playback", "pshd", "full"]
+full-extensions = ["ui", "audio", "physics", "particles", "save", "addressables", "quickjs", "mod"]
+# Forward native support only to packages the application selected.
+native = ["pipit-sdl/full", "pipit-2d/sdl", "pipit-window?/sdl", "pipit-full?/native",
+          "pipit-ui?/sdl", "pipit-audio?/sdl", "pipit-particles?/sdl"]
+ui-sdl = ["ui", "pipit-ui/sdl"]
+audio-sdl = ["audio", "pipit-audio/sdl"]
+particles-sdl = ["particles", "pipit-particles/sdl"]
+
+[dependencies]
+pipit-core = { workspace = true }
+pipit-headless = { workspace = true }
+pipit-sdl = { workspace = true }
+pipit-2d = { workspace = true }
+pipit-flow = { workspace = true, optional = true }
+pipit-ecs = { workspace = true, optional = true }
+pipit-window = { workspace = true, optional = true }
+pipit-playback = { workspace = true, optional = true }
+pipit-pshd = { workspace = true, optional = true }
+pipit-full = { workspace = true, optional = true }
+pipit-ui = { workspace = true, optional = true }
+pipit-audio = { workspace = true, optional = true }
+pipit-physics = { workspace = true, optional = true }
+pipit-particles = { workspace = true, optional = true }
+pipit-save = { workspace = true, optional = true }
+pipit-addressables = { workspace = true, optional = true }
+pipit-quickjs = { workspace = true, optional = true }
+pipit-mod = { workspace = true, optional = true }
+
+[[example]]
+name = "native_window"
+required-features = ["native"]

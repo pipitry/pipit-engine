@@ -1,0 +1,35 @@
+[package]
+name = "pipit-ui-macros"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Stable-Rust compile-time HTML/CSS template and inline UI macros for Pipit UI v2"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["proc-macro", "ui", "html", "css", "pipit"]
+categories = ["game-development", "gui"]
+
+[lib]
+proc-macro = true
+
+[package.metadata.pipit]
+kind = "extension-helper"
+family = "pipit-ui"
+requires_extensions = []
+release = "ready"
+
+[features]
+default = []
+
+[lints]
+workspace = true
+
+[dependencies]
+pipit-css = { workspace = true }
+proc-macro2 = { workspace = true }
+quote = { workspace = true }
+syn = { workspace = true }

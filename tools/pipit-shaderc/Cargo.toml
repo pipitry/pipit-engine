@@ -1,0 +1,21 @@
+[package]
+name = "pipit-shaderc"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Offline Slang compiler and shader package verifier for Pipit"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+readme = "README.md"
+keywords = ["pipit", "shaders", "slang"]
+categories = ["command-line-utilities", "graphics"]
+exclude = ["/target/", "/.cache/", "**/*.log"]
+publish = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pipit-pshd = { workspace = true, features = ["encode"] }
+serde_json = { workspace = true }

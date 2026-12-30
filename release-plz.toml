@@ -1,0 +1,100 @@
+# All public members also inherit workspace.package.version. This keeps the
+# version uniform even when a release touches only one extension.
+[workspace]
+release_always = false
+changelog_update = true
+git_release_enable = true
+publish = true
+publish_no_verify = false
+
+[[package]]
+name = "pipit-2d"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-core"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-ecs"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-flow"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-full"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-headless"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-playback"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-pshd"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-sdl"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-window"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-engine"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-addressables"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-audio"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-mod"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-particles"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-physics"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-quickjs"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-save"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-ui"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-css"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-ui-macros"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-shaderc"
+version_group = "pipit"
+
+[[package]]
+name = "pipit-xtask"
+release = false
