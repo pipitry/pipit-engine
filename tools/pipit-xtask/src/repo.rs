@@ -115,7 +115,7 @@ impl Drop for Snapshot {
 
 pub fn engine(path: &str) -> bool {
     path.strip_prefix("crates/")
-        .is_some_and(|p| p.starts_with("pipit/") || p.starts_with("pipit-"))
+        .is_some_and(|p| p.starts_with("pipit-"))
 }
 
 pub const MINIMUM: &[&str] = &[

@@ -1,4 +1,4 @@
-//! Isolated extension selections. The Core-only workspace resolves none of these.
+//! Resolve each extension in isolation, without workspace feature unification.
 use crate::{
     arch::{Graph, extensions::candidate, listed},
     closure::{self as engine, ANDROID, IOS, reject_tokens, tree, wants},

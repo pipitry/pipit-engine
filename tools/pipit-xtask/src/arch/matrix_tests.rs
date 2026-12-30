@@ -45,7 +45,7 @@ fn direct_facade_edges_reject_each_field_independently() {
     for (owner, allowed, denied) in [(
         "pipit-full",
         "pipit-core",
-        "pipit pipit-2d pipit-foreign pipit-shaderc bevy_ecs wgpu naga winit cpal rodio serde",
+        "pipit-engine pipit-2d pipit-foreign pipit-shaderc bevy_ecs wgpu naga winit cpal rodio serde",
     )] {
         let p = Package {
             name: owner.into(),

@@ -1,9 +1,10 @@
-//! Separate capability budgets for scripting and CPU geometry. No host needed.
+//! Separate capability budgets for scripting, storage and physics.
 use super::*;
 use engine::standalone::exact;
 
 pub(super) const CASES: &[(&str, &[&str])] = &[
     ("pipit-physics", &["", "default", "all"]),
+    ("pipit-mod", &["", "default", "all"]),
     ("pipit-save", &["", "default", "all"]),
     (
         "pipit-quickjs",
@@ -82,6 +83,13 @@ pub(super) fn forbidden(
 ) -> Option<bool> {
     let allowed = match name {
         "pipit-quickjs" => scripting(flags, dep, enabled),
+        "pipit-mod" => match dep {
+            "pipit-mod" => exact(enabled, if flags=="all" {"default"} else {flags}),
+            "pipit-quickjs" => exact(enabled,""),
+            _ => listed(SERDE,dep) || listed("block-buffer cfg-if cpufeatures crypto-common digest
+                 generic-array itoa libc memchr semver serde_json serde_spanned sha2 toml toml_datetime
+                 toml_parser typenum version_check winnow zmij",dep),
+        },
 
         _ => return None,
     };
@@ -89,6 +97,9 @@ pub(super) fn forbidden(
 }
 
 pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Result<()> {
+    if name == "pipit-mod" {
+        ensure!(packages.contains("pipit-quickjs"), "missing mod protocol");
+    }
     if name == "pipit-quickjs" {
         let vm = ["build", "runtime", "serde"]
             .into_iter()
@@ -109,6 +120,22 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mod_loads_only_the_protocol() {
+        let check = |rows: &str| validate("pipit-mod", "", "all", rows);
+        let root = "pipit-mod v0|";
+        let rows = format!("{root}\npipit-quickjs v0|");
+        check(&rows).unwrap();
+        assert!(check(root).is_err());
+        for extra in [
+            "runtime",
+            "checksum",
+            "\npipit-engine v0|",
+            "\nquickjs-oxide v0|",
+        ] {
+            assert!(check(&format!("{rows}{extra}")).is_err());
+        }
+    }
     #[test]
     fn scripting_selections_are_not_interchangeable() {
         let check = |flags, rows: &str| validate("pipit-quickjs", flags, "all", rows);

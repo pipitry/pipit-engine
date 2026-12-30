@@ -38,6 +38,12 @@ pub(super) fn check(p: &Package) -> Result<()> {
         "{name}: forbidden metadata or feature"
     );
 
+    if name == "pipit-mod" {
+        ensure!(
+            p.features.len() == 1 && p.dependencies.iter().any(|d| d.name == "pipit-quickjs"),
+            "pipit-mod requires the protocol-only scripting interface"
+        );
+    }
     if name == "pipit-quickjs" {
         for (gate, parent, count) in [
             ("checksum", "", 1),
@@ -116,6 +122,18 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
     if !common_edge(p, d) || !transition::valid(p, d) {
         return false;
     }
+    if p.name == "pipit-mod" {
+        return d.kind.is_none()
+            && d.target.is_none()
+            && !d.optional
+            && d.forwarded(p).next().is_none()
+            && match d.name.as_str() {
+                "pipit-quickjs" => {
+                    d.path.is_some() && !d.uses_default_features && d.features.is_empty()
+                }
+                name => d.path.is_none() && listed("serde serde_json toml sha2 semver", name),
+            };
+    }
     if p.name == "pipit-quickjs" {
         return quickjs_edge(p, d);
     }
@@ -152,7 +170,7 @@ fn drawing_or_data_edge(p: &Package, d: &Dep) -> bool {
             && d.forwarded(p).next().is_none();
     }
     if candidate(o) && !known_profile(o) && pipit(n) {
-        return !listed("pipit-sdl pipit-full pipit pipit-2d pipit-window", n)
+        return !listed("pipit-sdl pipit-full pipit-engine pipit-2d pipit-window", n)
             && d.features.is_empty()
             && d.forwarded(p).next().is_none();
     }

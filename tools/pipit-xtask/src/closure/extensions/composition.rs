@@ -53,7 +53,7 @@ pub(super) fn denied_capability(name: &str, flags: &str, dep: &str, enabled: &st
         _ => {
             return arch::extensions::host_token(dep)
                 || listed(
-                    "pipit-shaderc metal sdl3-sys cpal alsa alsa-sys coreaudio-sys ash rodio winit pipit-flow",
+                    "pipit-engine pipit-shaderc metal sdl3-sys cpal alsa alsa-sys coreaudio-sys ash rodio winit pipit-flow",
                     dep,
                 )
                 || dep.starts_with("objc")
@@ -176,6 +176,11 @@ impl<'a> Selection<'a> {
         })?;
         if dev && listed("pipit-physics pipit-save", name) {
             engine::headless_budget(rows)?;
+        }
+        // Mod's protocol peer is mandatory: audit the complete tree, without pruning it.
+        if name == "pipit-mod" {
+            validate_tree(name, flags, self.target, rows, dev)?;
+            return Ok(Cow::Borrowed(rows));
         }
         let specialized = listed("pipit-css pipit-ui-macros", name)
             || standalone::CASES
