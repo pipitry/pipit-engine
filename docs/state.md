@@ -42,9 +42,12 @@ Create a fresh `JsRuntime` per trust domain. Modules in a runtime share permissi
 The host controls virtual time, seeds, logging and registered callbacks. When
 top-level await is pending, run a bounded number of FIFO jobs with `drain_jobs`
 and retry. Missing static imports can be mounted before retrying a failed load.
-An interrupted evaluation is terminal; use a fresh realm for that graph. Oxide
-does not report job ownership, so a resource interruption during job draining
-fails all still-pending evaluations, not already settled promises. Do not block or reenter the VM from a buffer callback. Interrupts are
+Oxide shares dependencies and does not report job ownership. A resource
+interruption during module evaluation or job draining fails pending evaluations
+and blocks new entries and dynamic imports until you rebuild in a fresh realm;
+settled results, ready exports and ordinary scripts remain available unless the
+realm is poisoned. Cached module diagnostics keep at most 4096 UTF-8 bytes per
+field. Do not block or reenter the VM from a buffer callback. Interrupts are
 checked at safe points, not on every instruction. A VM budget does not cap host
 allocations, native callbacks, compiler scratch memory or process RSS. If you
 need hard isolation, run scripts in a separately constrained process.

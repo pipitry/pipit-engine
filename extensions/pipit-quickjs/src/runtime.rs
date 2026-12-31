@@ -3,12 +3,14 @@ mod host;
 #[cfg(feature = "serde")]
 mod json;
 mod loader;
+mod modules;
 mod transfer;
 
 use crate::{Bundle, JsError, SandboxLimits, bundle, engine};
+use modules::Evaluation;
 use quickjs_oxide::engine::api::core as vm;
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Mutex};
-use vm::{Context, FunctionOptions, ObjectRef, PromiseState, Runtime, RuntimeConfig, RuntimeError};
+use vm::{Context, FunctionOptions, ObjectRef, Runtime, RuntimeConfig, RuntimeError};
 
 pub use host::{LogEntry, LogLevel, PipitHost};
 pub use loader::VirtualModuleLoader;
@@ -36,12 +38,6 @@ fn next_realm_id() -> Result<u64, JsError> {
     Ok(*next)
 }
 
-enum Evaluation {
-    Waiting(ObjectRef),
-    Ready(ObjectRef),
-    Failed(JsError),
-}
-
 pub struct JsRuntime {
     realm_id: u64,
     context: Context,
@@ -49,6 +45,7 @@ pub struct JsRuntime {
     loader: VirtualModuleLoader,
     namespaces: Rc<RefCell<BTreeMap<String, ObjectRef>>>,
     evaluations: BTreeMap<String, Evaluation>,
+    module_eval_aborted: Option<JsError>,
     failed: std::cell::Cell<bool>,
     #[cfg(feature = "serde")]
     json: json::Json,
@@ -114,6 +111,7 @@ impl JsRuntime {
             loader,
             namespaces,
             evaluations: BTreeMap::new(),
+            module_eval_aborted: None,
             failed: std::cell::Cell::new(false),
         })
     }
@@ -131,22 +129,40 @@ impl JsRuntime {
         self.services.begin()?;
         // A host closure can unwind. Never enter that runtime again: the
         // engine explicitly marks a callback panic as poisoning the realm.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(&self.context)))
-            .map_err(|_| {
-                self.failed.set(true);
-                JsError::Host("engine or host callback panicked; discard realm".into())
-            })?;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(&self.context)));
+        let denied = self.loader.take_denied();
+        let result = result.map_err(|_| {
+            self.failed.set(true);
+            JsError::Host("engine or host callback panicked; discard realm".into())
+        })?;
         if matches!(result, Err(RuntimeError::Poisoned)) {
             self.failed.set(true);
         }
-        let denied = self.loader.take_denied();
         if self.services.expired() {
             return Err(JsError::Timeout);
         }
-        if let Some(e) = denied {
-            return Err(e);
+        if self.services.budget_interrupted() {
+            return Err(JsError::BudgetExceeded);
         }
-        result.map_err(|e| engine::error(self.context.runtime(), name, e))
+        // An earlier dynamic import may have been rejected in the same FIFO
+        // turn. Its loader diagnostic must never hide a later VM failure.
+        let result = result.map_err(|e| engine::error(self.context.runtime(), name, e));
+        match (result, denied) {
+            (Err(e), _) if self.aborts_evaluation(&e) => Err(e),
+            (_, Some(reason)) => Err(reason),
+            (other, None) => other,
+        }
+    }
+
+    fn aborts_evaluation(&self, error: &JsError) -> bool {
+        self.failed.get()
+            || matches!(
+                error,
+                JsError::BudgetExceeded
+                    | JsError::Timeout
+                    | JsError::MemoryLimit
+                    | JsError::StackOverflow
+            )
     }
 
     pub fn set_virtual_time_ms(&mut self, time: i64) {
@@ -208,76 +224,6 @@ impl JsRuntime {
         })
     }
 
-    /// Returns the live namespace. On top-level await, drain jobs then retry.
-    /// Missing imports may be mounted and retried before evaluation starts.
-    /// An interrupted evaluation is terminal: rebuild the graph in a new realm.
-    pub fn eval_module(&mut self, name: &str) -> Result<Value, JsError> {
-        if self.failed.get() {
-            return Err(JsError::Host("discard failed realm".into()));
-        }
-        let state = match self.evaluations.get(name) {
-            Some(Evaluation::Ready(namespace)) => return Ok(Value::Object(namespace.clone())),
-            Some(Evaluation::Failed(error)) => return Err(error.clone()),
-            Some(Evaluation::Waiting(promise)) => self.module_state(name, promise),
-            None => {
-                if !self.loader.has(name) {
-                    return Err(JsError::ForbiddenImport(name.into()));
-                }
-                match self.start_module(name) {
-                    Ok(promise) => self.module_state(name, &promise),
-                    // Static load precedes evaluation. Oxide evicts incomplete
-                    // load records, so a later grant can safely unblock these.
-                    Err(e @ (JsError::ForbiddenImport(_) | JsError::MissingModule(_))) => {
-                        return Err(e);
-                    }
-                    Err(e) => Err(e),
-                }
-            }
-        }
-        .unwrap_or_else(Evaluation::Failed);
-        let result = match &state {
-            Evaluation::Waiting(_) => Err(JsError::Pending(name.into())),
-            Evaluation::Ready(ns) => Ok(Value::Object(ns.clone())),
-            Evaluation::Failed(error) => Err(error.clone()),
-        };
-        self.evaluations.insert(name.into(), state);
-        result
-    }
-
-    fn start_module(&self, name: &str) -> Result<ObjectRef, JsError> {
-        // Only validated ASCII module names can enter these string literals.
-        let source = format!(
-            "import {{capture}} from ':capture'; import * as ns from '{name}'; capture('{name}', ns);"
-        );
-        let promise = self.turn(name, |cx| {
-            let module = cx.compile_module_with_filename(&source, &format!(":entry:{name}"))?;
-            cx.execute_module(&module)
-        })?;
-        match promise {
-            Value::Object(promise) => Ok(promise),
-            _ => Err(JsError::Host("module promise".into())),
-        }
-    }
-
-    fn module_state(&self, name: &str, promise: &ObjectRef) -> Result<Evaluation, JsError> {
-        let state = self
-            .turn(name, |cx| cx.promise_snapshot(promise))?
-            .ok_or_else(|| JsError::Host("module promise".into()))?;
-        match state.state() {
-            PromiseState::Pending => Ok(Evaluation::Waiting(promise.clone())),
-            PromiseState::Rejected => Err(engine::error(
-                self.context.runtime(),
-                name,
-                RuntimeError::Exception(state.result().clone()),
-            )),
-            PromiseState::Fulfilled => self
-                .namespaces
-                .borrow_mut()
-                .remove(name)
-                .map(Evaluation::Ready)
-                .ok_or_else(|| JsError::Host("missing namespace".into())),
-        }
-    }
     pub fn prepare_global(&self, name: &str) -> Result<PreparedCall, JsError> {
         let function = self.turn(name, |cx| callable(cx, &cx.global_object()?, name))?;
         Ok(PreparedCall {
@@ -334,42 +280,6 @@ impl JsRuntime {
         };
         self.turn(module, |cx| call(cx, &ns, export, args))
     }
-    /// Run at most max_jobs FIFO jobs, sharing the host interrupt_polls and
-    /// timeout budget. Oxide does not identify the owner of an aborted job:
-    /// after a resource interruption, all still-pending evaluations fail closed.
-    pub fn drain_jobs(&mut self, max_jobs: usize) -> Result<usize, JsError> {
-        let result = self.turn("jobs", |cx| {
-            let mut ran = 0;
-            while ran < max_jobs
-                && !self.services.expired()
-                && cx.runtime().run_pending_job()?.executed()
-            {
-                ran += 1;
-            }
-            Ok(ran)
-        });
-        if let Err(
-            error @ (JsError::BudgetExceeded
-            | JsError::Timeout
-            | JsError::MemoryLimit
-            | JsError::StackOverflow),
-        ) = &result
-        {
-            for state in self.evaluations.values_mut() {
-                if let Evaluation::Waiting(promise) = state {
-                    // Snapshot only; no JS. Preserve already settled promises
-                    // (including ordinary rejection) for the next eval_module.
-                    match self.context.promise_snapshot(promise) {
-                        Ok(Some(snapshot)) if snapshot.state() != PromiseState::Pending => continue,
-                        Err(RuntimeError::Poisoned) => self.failed.set(true),
-                        _ => {}
-                    }
-                    *state = Evaluation::Failed(error.clone());
-                }
-            }
-        }
-        result
-    }
 }
 
 fn callable(cx: &Context, target: &ObjectRef, name: &str) -> JsResult<vm::CallableRef> {
@@ -389,6 +299,33 @@ fn call(cx: &Context, target: &ObjectRef, name: &str, args: &[Value]) -> JsResul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vm_failures_outrank_a_denied_import_without_a_host_interrupt() -> Result<(), JsError> {
+        let mut vm = JsRuntime::new(Default::default())?;
+        let stack = vm
+            .context
+            .throw_error(NativeErrorKind::Internal, "stack overflow");
+        for (fault, expected) in [
+            (RuntimeError::Interrupted, JsError::BudgetExceeded),
+            (RuntimeError::OutOfMemory, JsError::MemoryLimit),
+            (stack, JsError::StackOverflow),
+            (
+                RuntimeError::Poisoned,
+                JsError::Host(RuntimeError::Poisoned.to_string()),
+            ),
+        ] {
+            vm.eval_script("queue", "void import('mod:missing')")?;
+            let result = vm.turn::<()>("jobs", |cx| {
+                assert!(cx.runtime().run_pending_job()?.executed());
+                Err(fault)
+            });
+            assert_eq!(result, Err(expected));
+            assert!(vm.loader.take_denied().is_none());
+        }
+        assert!(vm.failed.get());
+        Ok(())
+    }
 
     #[test]
     fn poisoned_turn_invalidates_even_ready_namespaces() -> Result<(), JsError> {

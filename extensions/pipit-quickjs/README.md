@@ -44,9 +44,10 @@ Create a separate runtime for each trust domain. Modules in one runtime share it
 realm-local `PreparedCall`. Use `call_prepared` with VM values and `string_value`
 for a string key. Use ordinary calls when the binding can change. Fulfilled
 module namespaces stay live; pending modules still require job draining. Mount
-missing static imports and retry loading. After an interrupted evaluation, use a
-fresh realm: the aborted entry is terminal. Since jobs have no owner label,
-a resource interruption in the FIFO fails all still-pending module evaluations.
+missing static imports and retry loading. A resource interruption during module
+evaluation or FIFO draining fails all pending evaluations and blocks new entries
+and dynamic imports until you rebuild in a fresh realm; settled results, ready
+exports and ordinary scripts remain available unless the realm is poisoned.
 
 With `serde`, `json_to_js` builds plain data directly (numbers outside finite f64
 use the captured parser). A host turn shares `interrupt_polls` and `timeout`
