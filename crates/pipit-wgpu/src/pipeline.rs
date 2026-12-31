@@ -242,6 +242,7 @@ impl Pipelines {
         p: [Payload<'_>; 2],
         layouts: [&Layout; 2],
         d: PipelineDesc<'_>,
+        metrics: &mut BackendMetrics,
     ) -> Result<Rc<Graphics>, Error> {
         let key = GraphicsKey {
             stages: [
@@ -256,6 +257,7 @@ impl Pipelines {
             depth: d.depth,
         };
         if let Some((_, p)) = self.graphics.iter().find(|(k, _)| *k == key) {
+            metrics.pipeline_hits += 1;
             return Ok(p.clone());
         }
         let pipeline = Rc::new(gpu.graphics(p, layouts, d)?);
@@ -271,12 +273,14 @@ impl Pipelines {
         p: Payload<'_>,
         layout: &Layout,
         formats: Formats,
+        metrics: &mut BackendMetrics,
     ) -> Result<Rc<Compute>, Error> {
         let key = ComputeKey {
             stage: PayloadKey::new(p, layout),
             formats,
         };
         if let Some((_, p)) = self.compute.iter().find(|(k, _)| *k == key) {
+            metrics.pipeline_hits += 1;
             return Ok(p.clone());
         }
         let pipeline = Rc::new(gpu.compute(p, layout, formats)?);

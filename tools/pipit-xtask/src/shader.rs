@@ -1,5 +1,6 @@
-//! Offline-only dependencies. Keep shared registry packages (e.g. bytemuck)
-//! unrestricted, but pin every new package identity in the shader closure.
+//! Shader compiler feature policy. Graphics ownership and exact incoming
+//! registry identities are checked by graphics.rs. Shared utility versions
+//! remain available to unrelated roots.
 use crate::{
     arch::{Dep, Package},
     *,

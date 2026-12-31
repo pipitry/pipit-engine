@@ -69,15 +69,13 @@ fn region(buffer: &w::Buffer, pitch: u32, rows: u32) -> w::TexelCopyBufferInfo<'
 impl Copy {
     pub fn encode(
         &self,
-        gpu: &Native,
         encoder: &mut w::CommandEncoder,
-        stages: &mut Vec<w::Buffer>,
+        stages: &mut upload::Uploads<'_>,
     ) -> Result<(), Error> {
         match self {
             Self::Buffer { dst, offset, data } => {
-                let stage = staging(gpu, data)?;
-                encoder.copy_buffer_to_buffer(&stage, 0, dst, *offset, data.len() as u64);
-                stages.push(stage);
+                let (stage, local) = stages.put(data)?;
+                encoder.copy_buffer_to_buffer(&stage, local, dst, *offset, data.len() as u64);
             }
             Self::Texture {
                 dst,
@@ -86,13 +84,14 @@ impl Copy {
                 pitch,
                 rows,
             } => {
-                let stage = staging(gpu, data)?;
+                let (stage, local) = stages.put(data)?;
+                let mut input = region(&stage, *pitch, *rows);
+                input.layout.offset = local;
                 encoder.copy_buffer_to_texture(
-                    region(&stage, *pitch, *rows),
+                    input,
                     image(dst, *rect),
                     extent(rect.width, rect.height),
                 );
-                stages.push(stage);
             }
             Self::ReadBuffer {
                 src,

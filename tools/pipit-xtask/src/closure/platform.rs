@@ -99,6 +99,14 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
 }
 
 pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Result<()> {
+    if name == "pipit-wgpu" {
+        ensure!(
+            ["pipit-gpu", "pipit-pshd", "naga", "wgpu", "pollster"]
+                .iter()
+                .all(|n| packages.contains(n)),
+            "missing wgpu closure"
+        );
+    }
     if let Some(native) = subsystems(name, flags) {
         ensure!(
             packages.contains("pipit-pshd"),

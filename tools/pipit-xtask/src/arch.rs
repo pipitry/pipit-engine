@@ -429,6 +429,22 @@ pub fn check(
     Ok(roots)
 }
 pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
+    if path == "crates/pipit-wgpu/Cargo.toml" {
+        let deps = t
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .context("missing wgpu dependencies")?;
+        ensure!(
+            deps.len() == 5
+                && ["wgpu", "pollster", "naga", "pipit-gpu", "pipit-pshd"]
+                    .iter()
+                    .all(|name| deps.contains_key(*name))
+                && ["target", "dev-dependencies", "build-dependencies"]
+                    .iter()
+                    .all(|key| t.get(key).is_none()),
+            "wgpu requires exactly its five owned normal dependencies"
+        );
+    }
     if path == "crates/pipit-gpu/Cargo.toml" {
         let deps = t
             .get("dependencies")

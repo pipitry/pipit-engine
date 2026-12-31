@@ -98,122 +98,130 @@ fn sampler_load_images_buffers_and_uniforms() -> Result {
     let typed = fixture!("typed", "typed", &typed_abi);
     let typed = ComputeKernel::parse(&typed, "typed", &typed_abi)?;
     for policy in [ShaderPolicy::ForceWgsl, ShaderPolicy::ForceSpirV] {
-        let mut d = GraphicsDevice::new(config(policy))?;
-        let sampled = d.gpu_texture(TextureDesc {
-            size: [2, 1],
+        sampled_compute(policy, &kernel, &typed)?;
+    }
+    Ok(())
+}
+fn sampled_compute(
+    policy: ShaderPolicy,
+    kernel: &ComputeKernel<'_>,
+    typed: &ComputeKernel<'_>,
+) -> Result {
+    let mut d = GraphicsDevice::new(config(policy))?;
+    let sampled = d.gpu_texture(TextureDesc {
+        size: [2, 1],
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsage::Sampled,
+        samples: SampleCount::One,
+    })?;
+    let factor = image(&mut d, TextureFormat::Rgba8Unorm, TextureUsage::Storage)?;
+    let pixels = image(&mut d, TextureFormat::Rgba8Unorm, TextureUsage::Storage)?;
+    let mask = image(&mut d, TextureFormat::R8Unorm, TextureUsage::Storage)?;
+    let colors = d.gpu_buffer(BufferKind::Storage, 128)?;
+    let ids = d.gpu_buffer(BufferKind::Storage, 32)?;
+    let sampler = d.gpu_sampler(Filter::Nearest, AddressMode::Repeat)?;
+    let p = d.compute_pipeline(
+        kernel,
+        &[WriteTextureFormat {
+            slot: 0,
             format: TextureFormat::Rgba8Unorm,
-            usage: TextureUsage::Sampled,
-            samples: SampleCount::One,
-        })?;
-        let factor = image(&mut d, TextureFormat::Rgba8Unorm, TextureUsage::Storage)?;
-        let pixels = image(&mut d, TextureFormat::Rgba8Unorm, TextureUsage::Storage)?;
-        let mask = image(&mut d, TextureFormat::R8Unorm, TextureUsage::Storage)?;
-        let colors = d.gpu_buffer(BufferKind::Storage, 128)?;
-        let ids = d.gpu_buffer(BufferKind::Storage, 32)?;
-        let sampler = d.gpu_sampler(Filter::Nearest, AddressMode::Repeat)?;
-        let p = d.compute_pipeline(
-            &kernel,
-            &[WriteTextureFormat {
+        }],
+    )?;
+    let t = d.compute_pipeline(
+        typed,
+        &[
+            WriteTextureFormat {
                 slot: 0,
                 format: TextureFormat::Rgba8Unorm,
-            }],
+            },
+            WriteTextureFormat {
+                slot: 1,
+                format: TextureFormat::R8Unorm,
+            },
+        ],
+    )?;
+    assert_eq!(d.compute_format(p)?, policy.formats()[0]);
+    assert_eq!(d.compute_format(t)?, policy.formats()[0]);
+    let multiplier = [3u32, 0, 0, 0].map(u32::to_ne_bytes);
+    let bias = [7u32, 0, 0, 0].map(u32::to_ne_bytes);
+    let bindings = [
+        bind(
+            0,
+            Resource::Sampled {
+                texture: sampled.key(),
+                sampler: sampler.key(),
+            },
+        ),
+        bind(0, Resource::ReadTexture(factor.key())),
+        bind(0, Resource::WriteTexture(pixels.key())),
+        bind(0, Resource::WriteBuffer(colors.range())),
+        bind(1, Resource::WriteBuffer(ids.range())),
+        bind(0, Resource::Uniform(multiplier.as_flattened())),
+        bind(1, Resource::Uniform(bias.as_flattened())),
+    ];
+    let _ = d.frame(|f| {
+        f.write_texture(sampled, &[255, 0, 0, 255, 0, 255, 0, 255])?;
+        f.write_texture(factor, &[255; 256])?;
+        f.dispatch(
+            p,
+            &ComputeDispatch {
+                groups: [2; 3],
+                bindings: &bindings,
+            },
         )?;
-        let t = d.compute_pipeline(
-            &typed,
+        f.dispatch(
+            t,
+            &ComputeDispatch {
+                groups: [8, 8, 1],
+                bindings: &[
+                    bind(0, Resource::WriteTexture(factor.key())),
+                    bind(1, Resource::WriteTexture(mask.key())),
+                ],
+            },
+        )
+    })?;
+    let mut values = [0; 32];
+    d.read_buffer(ids.range(), &mut values)?;
+    assert_eq!(
+        std::array::from_fn::<_, 8, _>(|i| u32::from_ne_bytes(values.as_chunks::<4>().0[i])),
+        std::array::from_fn::<_, 8, _>(|i| 3 * i as u32 + 7)
+    );
+    let mut color_values = [0; 128];
+    d.read_buffer(colors.range(), &mut color_values)?;
+    assert!(
+        color_values
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .all(|v| *v == bytes(&[1., 0., 0., 1.]).as_slice())
+    );
+    let mut masks = [0; 64];
+    d.read_texture(mask, &mut masks)?;
+    assert_eq!(masks, [255; 64]);
+    let mut rgba = [0; 256];
+    d.read_texture(factor, &mut rgba)?;
+    assert!(
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
+            .all(|v| *v == [255, 0, 0, 255])
+    );
+    assert!(
+        d.compute_pipeline(
+            typed,
             &[
                 WriteTextureFormat {
                     slot: 0,
-                    format: TextureFormat::Rgba8Unorm,
+                    format: TextureFormat::R8Unorm
                 },
                 WriteTextureFormat {
                     slot: 1,
-                    format: TextureFormat::R8Unorm,
-                },
-            ],
-        )?;
-        assert_eq!(d.compute_format(p)?, policy.formats()[0]);
-        assert_eq!(d.compute_format(t)?, policy.formats()[0]);
-        let multiplier = [3u32, 0, 0, 0].map(u32::to_ne_bytes);
-        let bias = [7u32, 0, 0, 0].map(u32::to_ne_bytes);
-        let bindings = [
-            bind(
-                0,
-                Resource::Sampled {
-                    texture: sampled.key(),
-                    sampler: sampler.key(),
-                },
-            ),
-            bind(0, Resource::ReadTexture(factor.key())),
-            bind(0, Resource::WriteTexture(pixels.key())),
-            bind(0, Resource::WriteBuffer(colors.range())),
-            bind(1, Resource::WriteBuffer(ids.range())),
-            bind(0, Resource::Uniform(multiplier.as_flattened())),
-            bind(1, Resource::Uniform(bias.as_flattened())),
-        ];
-        let _ = d.frame(|f| {
-            f.write_texture(sampled, &[255, 0, 0, 255, 0, 255, 0, 255])?;
-            f.write_texture(factor, &[255; 256])?;
-            f.dispatch(
-                p,
-                &ComputeDispatch {
-                    groups: [2; 3],
-                    bindings: &bindings,
-                },
-            )?;
-            f.dispatch(
-                t,
-                &ComputeDispatch {
-                    groups: [8, 8, 1],
-                    bindings: &[
-                        bind(0, Resource::WriteTexture(factor.key())),
-                        bind(1, Resource::WriteTexture(mask.key())),
-                    ],
-                },
-            )
-        })?;
-        let mut values = [0; 32];
-        d.read_buffer(ids.range(), &mut values)?;
-        assert_eq!(
-            std::array::from_fn::<_, 8, _>(|i| u32::from_ne_bytes(values.as_chunks::<4>().0[i])),
-            std::array::from_fn::<_, 8, _>(|i| 3 * i as u32 + 7)
-        );
-        let mut color_values = [0; 128];
-        d.read_buffer(colors.range(), &mut color_values)?;
-        assert!(
-            color_values
-                .as_chunks::<16>()
-                .0
-                .iter()
-                .all(|v| *v == bytes(&[1., 0., 0., 1.]).as_slice())
-        );
-        let mut masks = [0; 64];
-        d.read_texture(mask, &mut masks)?;
-        assert_eq!(masks, [255; 64]);
-        let mut rgba = [0; 256];
-        d.read_texture(factor, &mut rgba)?;
-        assert!(
-            rgba.as_chunks::<4>()
-                .0
-                .iter()
-                .all(|v| *v == [255, 0, 0, 255])
-        );
-        assert!(
-            d.compute_pipeline(
-                &typed,
-                &[
-                    WriteTextureFormat {
-                        slot: 0,
-                        format: TextureFormat::R8Unorm
-                    },
-                    WriteTextureFormat {
-                        slot: 1,
-                        format: TextureFormat::Rgba8Unorm
-                    }
-                ]
-            )
-            .is_err()
-        );
-        println!("{policy:?} sampleGrid, typed R8/RGBA8, dual storage buffers/uniforms PASS");
-    }
+                    format: TextureFormat::Rgba8Unorm
+                }
+            ]
+        )
+        .is_err()
+    );
+    println!("{policy:?} sampleGrid, typed R8/RGBA8, dual storage buffers/uniforms PASS");
     Ok(())
 }

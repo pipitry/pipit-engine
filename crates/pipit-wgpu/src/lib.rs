@@ -20,6 +20,7 @@ mod readback;
 mod render;
 mod shader;
 mod transfer;
+mod upload;
 
 use binding::{GroupCache, Groups};
 use capabilities::pixel;

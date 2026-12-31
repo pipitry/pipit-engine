@@ -5,6 +5,7 @@ use std::{marker::PhantomData, sync::atomic::Ordering};
 #[derive(Default)]
 pub(crate) struct Flight {
     pub arena: Arena,
+    pub upload: Option<w::Buffer>,
     pub staging: Vec<w::Buffer>,
     pub serial: u64,
     pub index: Option<w::SubmissionIndex>,
@@ -113,7 +114,8 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             .ok_or(Error::Graphics("submission serial exhausted"))?;
         let dev = &mut *self.dev;
         let slot = &mut dev.flights[self.slot];
-        let mut staging = Vec::new();
+        let mut staging =
+            upload::Uploads::new(&dev.gpu, dev.config.transfer.baseline, slot.upload.take());
         let mut render_passes = 0;
         let mut mip_passes = 0;
         let command =
@@ -122,20 +124,19 @@ impl<'f, 'tx> Frame<'f, 'tx> {
                     let mut encoder = dev.gpu.device.create_command_encoder(&Default::default());
                     for page in &slot.arena.pages {
                         if !page.data.is_empty() {
-                            let stage = transfer::staging(&dev.gpu, &page.data)?;
+                            let (stage, local) = staging.put(&page.data)?;
                             encoder.copy_buffer_to_buffer(
                                 &stage,
-                                0,
+                                local,
                                 &page.buffer,
                                 0,
                                 page.data.len() as u64,
                             );
-                            staging.push(stage);
                         }
                     }
                     for op in &self.ops {
                         match op {
-                            Op::Copy(copy) => copy.encode(&dev.gpu, &mut encoder, &mut staging)?,
+                            Op::Copy(copy) => copy.encode(&mut encoder, &mut staging)?,
                             Op::Render(batch) => {
                                 batch.encode(&mut encoder);
                                 render_passes += 1;
@@ -154,6 +155,9 @@ impl<'f, 'tx> Frame<'f, 'tx> {
                             }
                         }
                     }
+                    let (baseline, transient) = staging.finish();
+                    slot.upload = baseline;
+                    slot.staging = transient;
                     Ok(encoder.finish())
                 })??;
         // Native wgpu returns None only when no submission started. A successful
@@ -172,7 +176,8 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         let index = index.ok_or(Error::RecoveryRequired)?;
         slot.serial = serial;
         slot.index = Some(index);
-        slot.staging = staging;
+        dev.stats.allocated_sets += staging.allocated;
+        dev.stats.reused_sets += staging.reused;
         dev.stats.transient_sets += slot.staging.len() as u64;
         dev.stats.submitted = serial;
         let done = dev.done.clone();
@@ -184,7 +189,10 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             return Err(Error::RecoveryRequired);
         }
         for slot in &self.readbacks {
-            readback::submitted(slot, serial)?;
+            if readback::submitted(slot, serial).is_err() {
+                dev.stats.recovery_required = true;
+                return Err(Error::RecoveryRequired);
+            }
         }
         dev.stats.uploads += self.uploads;
         dev.stats.downloads += self.downloads;

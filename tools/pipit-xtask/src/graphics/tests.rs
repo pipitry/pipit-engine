@@ -46,7 +46,13 @@ fn lock_ownership_and_orphans() {
 #[test]
 fn precise_manifest_authority() {
     let valid = "[dependencies]\nwgpu={workspace=true}";
-    arch::check_tables(PATH, &toml::from_str(valid).unwrap()).unwrap();
+    let manifest = fs::read_to_string("../../crates/pipit-wgpu/Cargo.toml").unwrap();
+    arch::check_tables(PATH, &toml::from_str(&manifest).unwrap()).unwrap();
+    for dep in ["wgpu.workspace = true", "pollster.workspace = true"] {
+        assert!(
+            arch::check_tables(PATH, &toml::from_str(&manifest.replace(dep, "")).unwrap()).is_err()
+        );
+    }
     for text in [
         valid.replace("dependencies", "dev-dependencies"),
         valid.replace("dependencies", "build-dependencies"),

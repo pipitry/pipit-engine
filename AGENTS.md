@@ -14,7 +14,7 @@ instructions below apply only to maintainers and release automation.
 
 ## Boundaries
 
-- Eleven core crates live under crates/. No extension, facade or application edges,
+- Twelve core crates live under crates/. No extension, facade or application edges,
   including dev, build, renamed, target-specific or dormant dependencies.
 - Extensions live under extensions/. Helpers name their family. Every cross-family
   edge needs an exact requires_extensions entry on its owner. Both the package DAG

@@ -248,6 +248,7 @@ impl GpuDevice for GraphicsDevice {
             p,
             [program.vertex.layout, program.fragment.layout],
             desc,
+            &mut self.metrics,
         )?;
         self.count(pipeline.format);
         self.resources.custom.insert_custom(pipeline, program)
@@ -262,9 +263,9 @@ impl GpuDevice for GraphicsDevice {
     ) -> Result<ComputePipelineId, Error> {
         let formats = write_formats(kernel.layout(), writes)?;
         let p = kernel.select(self.formats())?;
-        let pipeline = self
-            .pipelines
-            .compute(&self.gpu, p, kernel.layout(), formats)?;
+        let pipeline =
+            self.pipelines
+                .compute(&self.gpu, p, kernel.layout(), formats, &mut self.metrics)?;
         self.count(pipeline.format);
         self.resources.compute.insert_compute(pipeline)
     }

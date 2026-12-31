@@ -46,6 +46,7 @@ pub struct Offscreen {
     capacity: usize,
     threads: usize,
     format: Format,
+    quarantined: Vec<Set>,
 }
 impl Offscreen {
     pub fn new(kernel: &Kernel<'_>, frames: usize, capacity: usize) -> Result<Self, Error> {
@@ -80,6 +81,7 @@ impl Offscreen {
             capacity,
             threads,
             format,
+            quarantined: Vec::new(),
         })
     }
     pub fn driver(&self) -> &str {
@@ -106,11 +108,18 @@ impl Offscreen {
         }
         let bytes = self.capacity as u32 * 16;
         let device = &mut self.device;
+        if device.stats().recovery_required {
+            return Err(Error::RecoveryRequired);
+        }
         let set = self.pool.checkout(|| {
-            Ok(Set {
-                src: device.gpu_buffer(BufferKind::Storage, bytes)?,
-                dst: device.gpu_buffer(BufferKind::Storage, bytes)?,
-            })
+            let src = device.gpu_buffer(BufferKind::Storage, bytes)?;
+            match device.gpu_buffer(BufferKind::Storage, bytes) {
+                Ok(dst) => Ok(Set { src, dst }),
+                Err(e) => {
+                    let _ = device.release_buffer(src);
+                    Err(e)
+                }
+            }
         })?;
         let mut data = vec![0; bytes as usize];
         for (word, value) in data
@@ -165,7 +174,11 @@ impl Offscreen {
             }
             Err(e) => {
                 let _ = device.release_readback(slot);
-                self.pool.recycle(set);
+                if device.stats().recovery_required {
+                    self.quarantined.push(set);
+                } else {
+                    self.pool.recycle(set);
+                }
                 Err(e)
             }
         }
@@ -209,6 +222,10 @@ impl Offscreen {
         Ok(Some(result))
     }
     pub fn recover(&mut self) -> Result<(), Error> {
-        self.device.recover()
+        self.device.recover()?;
+        for set in self.quarantined.drain(..) {
+            self.pool.recycle(set);
+        }
+        Ok(())
     }
 }

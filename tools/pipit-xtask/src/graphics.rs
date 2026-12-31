@@ -227,7 +227,9 @@ pub fn row(root: &str, name: &str, version: Option<&str>, features: &str) -> Opt
                 r.name == name
                     && Some(r.version.as_str()) == version
                     && closure::standalone::exact(features, &r.features)
-            }) || name == OWNER && closure::standalone::exact(features, "default"),
+            }) || name == OWNER
+                && version == Some("0.1.0")
+                && closure::standalone::exact(features, "default"),
         );
     }
     if pin.is_some() && !shader::restricted(name) && !matches!(name, "hashbrown" | "foldhash") {

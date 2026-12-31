@@ -1,5 +1,7 @@
 use super::*;
 use pollster::block_on;
+#[cfg(test)]
+mod faults;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
