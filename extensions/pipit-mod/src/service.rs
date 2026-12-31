@@ -58,6 +58,8 @@ impl ServicePayload {
         Self { value, buffers }
     }
 
+    /// Success needs no complete JSON output buffer. Serialization stops at
+    /// the first write that would exceed the compact JSON byte quota.
     pub fn validate(&self) -> Result<()> {
         check_depth(&self.value, 0)?;
         serde_json::to_writer(LimitedCounter(0), &self.value).map_err(|error| {

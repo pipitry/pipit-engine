@@ -64,17 +64,20 @@ impl<H> EventBus<H> {
             if event.cancelled {
                 break;
             }
-            // run checks disabled(id) before entering the transaction, including the clone.
-            if let Some(committed) = faults.run(id, || {
-                let mut trial = event.clone();
-                call(id, handler, &mut trial)?;
-                Ok(trial)
-            }) {
-                *event = committed;
+            if faults.disabled(id) {
+                continue;
+            }
+            // Cloning belongs to the host, not the subscriber's fault boundary.
+            let mut trial = event.clone();
+            if faults.run(id, || call(id, handler, &mut trial)).is_some() {
+                *event = trial;
             }
         }
     }
 
+    /// Returns None without constructing the event if no subscriber is active.
+    /// Some contains the final event even if every callback failed; inspect
+    /// [FaultIsolator::failures] for faults.
     pub fn dispatch_lazy<T: Clone>(
         &self,
         faults: &mut FaultIsolator,
@@ -105,6 +108,8 @@ impl<H> EventBus<H> {
         successes
     }
 
+    /// Constructs once only for active observers. Returns successful calls;
+    /// zero can also mean all failed. Inspect [FaultIsolator::failures].
     pub fn dispatch_readonly_lazy<T>(
         &self,
         faults: &mut FaultIsolator,
@@ -148,15 +153,24 @@ pub const MAX_TOPIC_BYTES: usize = 192;
 
 /// Host-owned index. Registration accepts nonblank UTF-8 topics up to MAX_TOPIC_BYTES.
 /// Unknown topics have no listeners and dispatch as an empty bus.
-pub struct EventHub<H>(BTreeMap<String, EventBus<H>>);
+/// The host must authenticate the owner and check [crate::Capability::Events]
+/// before registration. Use [Self::try_subscribe] for a shared listener limit.
+pub struct EventHub<H> {
+    topics: BTreeMap<String, EventBus<H>>,
+    subscriptions: usize,
+}
 
 impl<H> Default for EventHub<H> {
     fn default() -> Self {
-        Self(BTreeMap::new())
+        Self {
+            topics: BTreeMap::new(),
+            subscriptions: 0,
+        }
     }
 }
 
 impl<H> EventHub<H> {
+    /// Register without a host quota. Counts towards subsequent limited registrations.
     pub fn subscribe(
         &mut self,
         topic: &str,
@@ -164,20 +178,36 @@ impl<H> EventHub<H> {
         priority: Priority,
         handler: H,
     ) -> Result<()> {
+        self.try_subscribe(topic, owner, priority, handler, usize::MAX)
+    }
+    /// Reject before creating a topic if the total across all topics (including
+    /// disabled and duplicate subscriptions) would exceed the host's limit.
+    pub fn try_subscribe(
+        &mut self,
+        topic: &str,
+        owner: &str,
+        priority: Priority,
+        handler: H,
+        limit: usize,
+    ) -> Result<()> {
+        if self.subscriptions >= limit {
+            return Err(super::ModError::Quota);
+        }
         if topic.len() > MAX_TOPIC_BYTES || topic.trim().is_empty() {
             return Err(invalid("event topic"));
         }
-        self.0
+        self.topics
             .entry(topic.into())
             .or_default()
             .subscribe(owner, priority, handler);
+        self.subscriptions += 1;
         Ok(())
     }
     pub fn bus(&self, topic: &str) -> Option<&EventBus<H>> {
-        self.0.get(topic)
+        self.topics.get(topic)
     }
     pub fn topics(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.0.keys().map(String::as_str)
+        self.topics.keys().map(String::as_str)
     }
     pub fn has_active(&self, topic: &str, faults: &FaultIsolator) -> bool {
         self.bus(topic).is_some_and(|bus| bus.has_active(faults))
@@ -196,6 +226,8 @@ impl<H> EventHub<H> {
             bus.dispatch(event, faults, call);
         }
     }
+    /// None for unknown or inactive topics. Otherwise returns the final event,
+    /// not a success flag; inspect [FaultIsolator::failures] for callback errors.
     pub fn dispatch_lazy<T: Clone>(
         &self,
         topic: &str,
@@ -215,6 +247,8 @@ impl<H> EventHub<H> {
         self.bus(topic)
             .map_or(0, |bus| bus.dispatch_readonly(event, faults, call))
     }
+    /// Returns successful calls. Skips construction for unknown or inactive
+    /// topics; check [FaultIsolator::failures] to distinguish callback errors.
     pub fn dispatch_readonly_lazy<T>(
         &self,
         topic: &str,

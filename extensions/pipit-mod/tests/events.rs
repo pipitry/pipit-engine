@@ -74,6 +74,71 @@ fn transactional_dispatch_skips_disabled_before_clone() -> Result<()> {
 }
 
 #[test]
+fn host_clone_panic_escapes_and_cancelled_or_disabled_events_do_not_clone() {
+    struct HostPayload;
+    impl Clone for HostPayload {
+        fn clone(&self) -> Self {
+            panic!("host clone")
+        }
+    }
+    let mut faults = FaultIsolator::default();
+    let mut bus = EventBus::default();
+    for id in ["a", "b"] {
+        bus.subscribe(id, Priority::Normal, ());
+    }
+    let mut event = Event::new(HostPayload);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        bus.dispatch(&mut event, &mut faults, |_, _, _| unreachable!());
+    }));
+    assert!(result.is_err());
+    assert_eq!(faults.failures().count(), 0);
+    event.cancel();
+    bus.dispatch(&mut event, &mut faults, |_, _, _| unreachable!());
+    assert_eq!(faults.failures().count(), 0);
+    for id in ["a", "b"] {
+        faults.disable(id, ModError::Quota);
+    }
+    bus.dispatch(
+        &mut Event::new(HostPayload),
+        &mut faults,
+        |_, _, _| unreachable!(),
+    );
+}
+
+#[test]
+fn registration_limits_span_topics_and_flush_uses_current_observers() -> Result<()> {
+    let mut hub = EventHub::default();
+    let p = Priority::Normal;
+    assert_eq!(hub.try_subscribe("x", "a", p, (), 0), Err(ModError::Quota));
+    assert!(hub.try_subscribe("", "a", p, (), 1).is_err());
+    hub.subscribe("x", "a", p, ())?;
+    hub.try_subscribe("x", "a", p, (), 2)?;
+    assert_eq!(hub.try_subscribe("y", "b", p, (), 2), Err(ModError::Quota));
+    assert!(hub.bus("y").is_none());
+    assert_eq!(hub.bus("x").unwrap().len(), 2);
+
+    let mut batch = BatchEventBus::default();
+    let mut faults = FaultIsolator::default();
+    assert_eq!(batch.try_subscribe("early", p, (), 0), Err(ModError::Quota));
+    batch.subscribe("early", p, ());
+    assert!(batch.push_if_active(&faults, || 42)?);
+    faults.disable("early", ModError::Quota);
+    batch.try_subscribe("late", p, (), 2)?;
+    assert_eq!(batch.try_subscribe("extra", p, (), 2), Err(ModError::Quota));
+    assert_eq!(batch.observers().len(), 2);
+    let mut seen = Vec::new();
+    assert_eq!(
+        batch.flush(&mut faults, |owner, _, items| {
+            seen.push((owner.to_owned(), items.to_vec()));
+            Ok(())
+        }),
+        1
+    );
+    assert_eq!(seen, [("late".to_owned(), vec![42])]);
+    Ok(())
+}
+
+#[test]
 fn readonly_is_shared_and_profiled_failures_do_not_escape() -> Result<()> {
     struct Unique;
     let payload = Unique;

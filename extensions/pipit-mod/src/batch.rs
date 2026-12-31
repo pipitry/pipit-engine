@@ -14,6 +14,8 @@ impl Default for BatchConfig {
 
 /// One queue and its observers. Subscriptions and fault state at flush time
 /// apply to the entire queue. The host remains responsible for per-item size.
+/// Authenticate the owner and check [crate::Capability::Events] before
+/// registration. The item limit does not constrain subscriptions.
 pub struct BatchEventBus<T, H> {
     config: BatchConfig,
     observers: EventBus<H>,
@@ -38,8 +40,23 @@ impl<T, H> BatchEventBus<T, H> {
             ..Self::default()
         })
     }
+    /// Register without a host quota. Counts towards [Self::try_subscribe].
     pub fn subscribe(&mut self, owner: &str, priority: Priority, handler: H) {
         self.observers.subscribe(owner, priority, handler);
+    }
+    /// Limit the total number of observers, including duplicates and disabled owners.
+    pub fn try_subscribe(
+        &mut self,
+        owner: &str,
+        priority: Priority,
+        handler: H,
+        limit: usize,
+    ) -> Result<()> {
+        if self.observers.len() >= limit {
+            return Err(ModError::Quota);
+        }
+        self.subscribe(owner, priority, handler);
+        Ok(())
     }
     pub fn observers(&self) -> &EventBus<H> {
         &self.observers
@@ -92,7 +109,8 @@ impl<T, H> BatchEventBus<T, H> {
     }
 
     /// Chunks in insertion order, each in listener priority order. Returns
-    /// successful calls across all chunks. Zero is rejected without draining.
+    /// successful calls across all chunks, saturating at usize::MAX. A zero
+    /// chunk size is rejected without draining.
     pub fn flush_chunked(
         &mut self,
         chunk_size: usize,
@@ -102,12 +120,13 @@ impl<T, H> BatchEventBus<T, H> {
         if chunk_size == 0 {
             return Err(invalid("zero chunk size"));
         }
-        let mut successes = 0;
+        let mut successes = 0usize;
         for chunk in self.items.chunks(chunk_size) {
             if !self.observers.has_active(faults) {
                 break;
             }
-            successes += self.observers.dispatch_readonly(chunk, faults, &mut call);
+            successes = successes
+                .saturating_add(self.observers.dispatch_readonly(chunk, faults, &mut call));
         }
         self.clear();
         Ok(successes)

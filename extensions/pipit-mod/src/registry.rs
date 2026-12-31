@@ -122,6 +122,10 @@ impl<T> Registry<T> {
             .filter_map(move |(k, v)| v.contains(id).then_some(k))
     }
 }
+/// Records the first callback error or panic per owner and skips that owner
+/// thereafter. Check [Self::fault] or [Self::failures] after dispatch. Resolve
+/// `JsError::Pending` in the host (drain jobs and retry preparation) *before*
+/// dispatch: returning it as a callback error disables the owner too.
 #[derive(Default, Debug)]
 pub struct FaultIsolator(BTreeMap<String, ModError>);
 impl FaultIsolator {
@@ -137,6 +141,7 @@ impl FaultIsolator {
     pub fn disable(&mut self, id: &str, error: ModError) {
         self.0.entry(id.into()).or_insert(error);
     }
+    /// Some on success; None for a disabled owner or a newly recorded fault.
     pub fn run<T>(&mut self, id: &str, body: impl FnOnce() -> Result<T>) -> Option<T> {
         if self.disabled(id) {
             return None;
