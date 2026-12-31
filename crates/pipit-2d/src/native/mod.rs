@@ -25,6 +25,8 @@ mod camera;
 mod commands;
 mod submission;
 pub use submission::{ReserveSubmission, SubmissionId, SubmissionQueue, SubmissionToken};
+#[cfg(feature = "gpu")]
+pub mod gpu;
 #[cfg(feature = "sdl")]
 pub mod sdl;
 pub use commands::*;

@@ -92,6 +92,9 @@ pub fn cameras<'id>(
     assert!(r.gpu_completed() && r.completed_captures == 0);
     assert_eq!(s.stats().download_maps, before.download_maps);
     s.poll(&mut r, false)?;
+    if s.captures_pending() {
+        s.poll(&mut r, true)?;
+    }
     assert_eq!(r.completed_captures, 4);
     assert_eq!(s.stats().downloads - before.downloads, 4);
     assert_eq!(s.stats().download_maps - before.download_maps, 4);

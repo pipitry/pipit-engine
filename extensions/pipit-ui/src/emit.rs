@@ -17,8 +17,8 @@ pub struct UiEmitter<R> {
     owner: u64,
     scale: Option<f32>,
     atlas: GlyphAtlas,
-    #[cfg(feature = "sdl")]
-    revision: crate::sdl::Revision,
+    #[cfg(feature = "gpu")]
+    revision: crate::gpu::Revision,
     size: [u32; 2],
     images: HashMap<String, UiSurfaceImage>,
     pub(crate) labels: HashMap<NodeId, String>,
@@ -122,8 +122,8 @@ impl<R: Rasterizer> UiEmitter<R> {
             scale: None,
             size,
             atlas: GlyphAtlas::new(size[0], size[1])?,
-            #[cfg(feature = "sdl")]
-            revision: crate::sdl::Revision::new(owner),
+            #[cfg(feature = "gpu")]
+            revision: crate::gpu::Revision::new(owner),
             images: HashMap::new(),
             labels: HashMap::new(),
             instances: Vec::new(),
@@ -274,7 +274,7 @@ impl<R: Rasterizer> UiEmitter<R> {
         dirty: bool,
     ) -> Frame<'a> {
         let (atlas_pixels, upload) = self.atlas.snapshot();
-        #[cfg(feature = "sdl")]
+        #[cfg(feature = "gpu")]
         let delta_from = dirty.then(|| {
             let previous = self.revision;
             self.revision.advance();
@@ -290,9 +290,9 @@ impl<R: Rasterizer> UiEmitter<R> {
             atlas_size: self.size,
             atlas_pixels,
             upload,
-            #[cfg(feature = "sdl")]
+            #[cfg(feature = "gpu")]
             revision: self.revision,
-            #[cfg(feature = "sdl")]
+            #[cfg(feature = "gpu")]
             delta_from,
         }
     }

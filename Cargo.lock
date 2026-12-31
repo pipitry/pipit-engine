@@ -1024,6 +1024,7 @@ name = "pipit-2d"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "pipit-gpu",
  "pipit-sdl",
 ]
 
@@ -1149,6 +1150,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "image",
+ "pipit-gpu",
  "pipit-sdl",
  "serde",
  "serde_json",
@@ -1223,6 +1225,7 @@ dependencies = [
  "bytemuck",
  "cc",
  "pipit-css",
+ "pipit-gpu",
  "pipit-sdl",
  "pipit-ui-macros",
  "serde",

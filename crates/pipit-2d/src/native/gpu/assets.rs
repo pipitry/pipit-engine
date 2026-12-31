@@ -12,19 +12,26 @@ pub(super) fn format(f: TextureFormat) -> g::TextureFormat {
         Astc4x4UnormSrgb => g::TextureFormat::Astc4x4UnormSrgb,
     }
 }
+pub(super) fn sampled(desc: TextureDescriptor, decode: bool) -> g::TextureDesc {
+    g::TextureDesc {
+        size: desc.size,
+        format: format(desc.format.sampling_format(decode)),
+        usage: g::TextureUsage::Sampled,
+        samples: g::SampleCount::One,
+    }
+}
 struct Resident {
     texture: g::GpuTextureId,
     sampler: g::GpuSamplerId,
     ready: bool,
 }
 impl Resident {
-    fn create(gpu: &mut Gpu<'_>, desc: TextureDescriptor, decode: bool) -> Result<Self, Error> {
-        let mut spec = g::TextureDesc {
-            size: desc.size,
-            format: format(desc.format.sampling_format(decode)),
-            usage: g::TextureUsage::Sampled,
-            samples: g::SampleCount::One,
-        };
+    fn create(
+        gpu: &mut impl GpuDevice,
+        desc: TextureDescriptor,
+        decode: bool,
+    ) -> Result<Self, Error> {
+        let mut spec = sampled(desc, decode);
         if desc.filter == SamplerFilter::Trilinear {
             let mip = g::TextureDesc {
                 usage: g::TextureUsage::Mipmapped,
@@ -49,7 +56,7 @@ impl Resident {
             ready: false,
         })
     }
-    fn release(&self, gpu: &mut Gpu<'_>) {
+    fn release(&self, gpu: &mut impl GpuDevice) {
         let _ = gpu.release_texture(self.texture);
         let _ = gpu.release_sampler(self.sampler);
     }
@@ -99,7 +106,7 @@ impl Assets {
     }
     pub fn prepare(
         &mut self,
-        gpu: &mut Gpu<'_>,
+        gpu: &mut impl GpuDevice,
         textures: &mut TextureRegistry,
         id: TextureId,
     ) -> Result<(), Error> {
@@ -123,12 +130,12 @@ impl Assets {
     }
     pub fn upload(
         &mut self,
-        frame: &mut g::Frame<'_, '_>,
+        frame: &mut dyn GpuFrame,
         textures: &TextureRegistry,
         r: &mut RenderReceipt,
     ) -> Result<(), Error> {
         for &(id, _) in &self.tickets {
-            let image = &self.images[&id];
+            let image = self.images.get(&id).ok_or(UNKNOWN)?;
             let t = textures.get(id).ok_or(UNKNOWN)?;
             let d = t.descriptor();
             let pixels = t.pixels().ok_or(UNKNOWN)?;
@@ -152,7 +159,11 @@ impl Assets {
         }
         Ok(())
     }
-    pub fn prepare_instances(&mut self, gpu: &mut Gpu<'_>, camera: u64) -> Result<(), Error> {
+    pub fn prepare_instances(
+        &mut self,
+        gpu: &mut impl GpuDevice,
+        camera: u64,
+    ) -> Result<(), Error> {
         let bytes =
             u32::try_from(size_of_val(self.quads.as_slice())).map_err(|_| Error::InvalidLimits)?;
         if bytes != 0
@@ -174,14 +185,14 @@ impl Assets {
         }
         Ok(())
     }
-    pub fn release_stream(&mut self, gpu: &mut Gpu<'_>, camera: u64) {
+    pub fn release_stream(&mut self, gpu: &mut impl GpuDevice, camera: u64) {
         if let Some(stream) = self.streams.remove(&camera) {
             let _ = gpu.release_buffer(stream.buffer);
         }
     }
     pub fn instances(
         &self,
-        frame: &mut g::Frame<'_, '_>,
+        frame: &mut dyn GpuFrame,
         camera: u64,
         r: &mut RenderReceipt,
     ) -> Result<g::GpuBufferId, Error> {
@@ -197,7 +208,7 @@ impl Assets {
         }
         Ok(stream.buffer)
     }
-    pub fn rollback(&mut self, gpu: &mut Gpu<'_>, plan: &Plan, r: &RenderReceipt) {
+    pub fn rollback(&mut self, gpu: &mut impl GpuDevice, plan: &Plan, r: &RenderReceipt) {
         let uncertain = gpu.stats().recovery_required;
         if let Some(stream) = self.staged.take() {
             let _ = gpu.release_buffer(stream.buffer);
@@ -212,22 +223,24 @@ impl Assets {
             // Uploads are encoded in ticket order. A later preparation or
             // transfer failure cannot invalidate an untouched resident.
             for (id, _) in &self.tickets[..r.uploaded_textures] {
-                self.images.get_mut(id).expect("encoded texture").ready = false;
+                if let Some(t) = self.images.get_mut(id) {
+                    t.ready = false;
+                }
             }
         }
     }
     pub fn finish(
         &mut self,
-        gpu: &mut Gpu<'_>,
+        gpu: &mut impl GpuDevice,
         textures: &mut TextureRegistry,
         plan: &Plan,
         r: &RenderReceipt,
     ) {
         for (id, ticket) in self.tickets.drain(..) {
-            textures
-                .finish_upload(ticket)
-                .expect("registry exclusively borrowed through submit");
-            self.images.get_mut(&id).expect("pending upload").ready = true;
+            // Never acknowledge a stale ticket; retry its CPU data next draw.
+            if let Some(t) = self.images.get_mut(&id) {
+                t.ready = textures.finish_upload(ticket).is_ok();
+            }
         }
         if r.uploaded_instances != 0
             && let Some(v) = plan.view
@@ -239,15 +252,13 @@ impl Assets {
                 }
                 return;
             }
-            let stream = self
-                .streams
-                .get_mut(&v.camera_id)
-                .expect("submitted stream");
-            stream.mirror.clear();
-            stream.mirror.extend_from_slice(&self.quads);
+            if let Some(stream) = self.streams.get_mut(&v.camera_id) {
+                stream.mirror.clear();
+                stream.mirror.extend_from_slice(&self.quads);
+            }
         }
     }
-    pub fn reset(&mut self, gpu: &mut Gpu<'_>, textures: &TextureRegistry) {
+    pub fn reset(&mut self, gpu: &mut impl GpuDevice, textures: &TextureRegistry) {
         self.tickets.clear();
         self.images.retain(|id, t| {
             if textures.get(*id).is_some() {
@@ -258,7 +269,7 @@ impl Assets {
             }
         });
     }
-    pub fn release(&mut self, gpu: &mut Gpu<'_>) {
+    pub fn release(&mut self, gpu: &mut impl GpuDevice) {
         for (_, t) in self.images.drain() {
             t.release(gpu);
         }

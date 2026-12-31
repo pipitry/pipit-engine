@@ -5,11 +5,6 @@
 1 | Invariant: live parent. | crates/pipit-2d/src/native/hierarchy.rs | let p = self.nodes.get(parent.0).expect("live parent");
 1 | Invariant: live node. | crates/pipit-2d/src/native/hierarchy.rs | let node = self.nodes.get_mut(id.0).expect("live node");
 1 | Invariant: texture revisions exhausted. | crates/pipit-2d/src/native/resources.rs | .expect("texture revisions exhausted");
-1 | Invariant: encoded texture. | crates/pipit-2d/src/native/sdl/assets.rs | self.images.get_mut(id).expect("encoded texture").ready = false;
-1 | Invariant: registry exclusively borrowed through submit. | crates/pipit-2d/src/native/sdl/assets.rs | .expect("registry exclusively borrowed through submit");
-1 | Invariant: pending upload. | crates/pipit-2d/src/native/sdl/assets.rs | self.images.get_mut(&id).expect("pending upload").ready = true;
-1 | Invariant: submitted stream. | crates/pipit-2d/src/native/sdl/assets.rs | .expect("submitted stream");
-1 | Invariant: validated FIFO prefix. | crates/pipit-2d/src/native/sdl/capture.rs | .expect("validated FIFO prefix");
 2 | Kani proof: prefix length is bounded by the assumed limit. | crates/pipit-core/src/render_budget.rs | let prefix = instance_upload(0, first, limit).unwrap();
 1 | Invariant: command pool. | crates/pipit-ecs/src/commands.rs | let pool = data.downcast_mut::<VecDeque<F>>().expect("command pool");
 1 | Invariant: queued command. | crates/pipit-ecs/src/commands.rs | let run = pool.pop_front().expect("queued command");

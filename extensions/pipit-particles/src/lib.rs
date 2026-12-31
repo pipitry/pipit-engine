@@ -6,6 +6,8 @@ mod batch;
 mod color;
 mod format;
 
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod schema;
 #[cfg(feature = "sdl")]
 pub mod sdl;

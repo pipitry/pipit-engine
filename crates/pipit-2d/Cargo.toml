@@ -21,9 +21,11 @@ workspace = true
 
 [features]
 default = []
-sdl = ["dep:pipit-sdl"]
+gpu = ["dep:pipit-gpu"]
+sdl = ["gpu", "dep:pipit-sdl"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
 pipit-sdl = { workspace = true, optional = true, features = ["gpu", "window"] }
 bytemuck = { workspace = true }
 

@@ -3,29 +3,15 @@
 //! Keep one submitter per active UI. Submit at the render clock, not at the
 //! input clock. GPU memory is fixed at construction, never grown during draw.
 use crate::{Batch, Frame as UiFrame, PhysicalSlot, Texture, UiInstance};
-use pipit_sdl::{Error, Receipt, Resource, graphics::*};
+use pipit_gpu::*;
 
 mod resources;
 use resources::Resources;
 
-// A frame may be submitted twice, skipped, or sent to a different device.
-// An address or a document version alone isn't a valid GPU cache key.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Revision {
-    source: u64,
-    serial: u64,
-}
-
-impl Revision {
-    pub fn new(source: u64) -> Self {
-        Self { source, serial: 0 }
-    }
-
-    pub fn advance(&mut self) {
-        self.serial += 1;
-    }
-}
-
+mod canvas;
+mod revision;
+pub use canvas::Canvas;
+pub(crate) use revision::Revision;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Transfers {
     pub instance_bytes: usize,
@@ -51,6 +37,7 @@ enum Storage {
 }
 
 pub struct Submitter<'p> {
+    owner: DeviceId,
     gpu: Resources<'p>,
     last: Option<Revision>,
     storage: Storage,
@@ -62,7 +49,7 @@ impl<'p> Submitter<'p> {
     /// Device transfer capacity must cover both full storage buffers plus
     /// alignment. The atlas dimensions must match the emitter.
     pub fn new(
-        device: &mut GraphicsDevice<'_>,
+        device: &mut impl GpuDevice,
         ui: &'p Program<'p>,
         patch: &'p Program<'p>,
         atlas_size: [u32; 2],
@@ -71,6 +58,7 @@ impl<'p> Submitter<'p> {
         let mut packed = Vec::new();
         let gpu = Resources::new(device, ui, patch, atlas_size, capacity, &mut packed)?;
         Ok(Self {
+            owner: device.identity(),
             gpu,
             last: None,
             storage: Storage::Initialized,
@@ -79,7 +67,8 @@ impl<'p> Submitter<'p> {
     }
 
     /// Explicit early release. Otherwise device teardown releases all IDs.
-    pub fn release(self, device: &mut GraphicsDevice<'_>) -> Result<(), Error> {
+    pub fn release(self, device: &mut impl GpuDevice) -> Result<(), Error> {
+        self.owner.check(device)?;
         self.gpu.release(device)
     }
 
@@ -89,15 +78,54 @@ impl<'p> Submitter<'p> {
     /// A callback or submission failure does not advance the upload cursor.
     /// If `device.stats().recovery_required`, call `device.recover()` and
     /// restore host resources (including a fresh target or Clear) before retrying.
-    pub fn submit<'id>(
+    pub fn submit<G: GpuDevice>(
         &mut self,
-        device: &mut GraphicsDevice<'id>,
+        device: &mut G,
+        frame: &UiFrame<'_>,
+        target: GpuTextureId,
+        load: LoadOp,
+        image: impl FnMut(u32) -> Result<GpuTextureId, Error>,
+        canvas: impl FnMut(&mut dyn GpuFrame, PhysicalSlot<'_>) -> Result<(), Error>,
+    ) -> Result<(Receipt, Transfers), Error> {
+        self.submit_with(
+            device,
+            frame,
+            target,
+            load,
+            image,
+            &mut canvas::Callback(canvas),
+        )
+    }
+    /// For applications needing the backend's branded frame type.
+    pub fn submit_with<G: GpuDevice>(
+        &mut self,
+        device: &mut G,
         frame: &UiFrame<'_>,
         target: GpuTextureId,
         load: LoadOp,
         mut image: impl FnMut(u32) -> Result<GpuTextureId, Error>,
-        mut canvas: impl FnMut(&mut Frame<'_, 'id>, PhysicalSlot<'_>) -> Result<(), Error>,
+        canvas: &mut impl Canvas<G>,
     ) -> Result<(Receipt, Transfers), Error> {
+        self.begin(device, frame)?;
+        let mut transfers = Transfers::default();
+        let result = device.frame(|cmd| {
+            self.paint(
+                cmd,
+                frame,
+                (target, load),
+                &mut image,
+                |cmd, slot| canvas.draw(cmd, slot),
+                &mut transfers,
+            )
+        });
+        self.finish(device, frame, result, transfers)
+    }
+    pub(crate) fn begin(
+        &mut self,
+        device: &mut impl GpuDevice,
+        frame: &UiFrame<'_>,
+    ) -> Result<(), Error> {
+        self.owner.check(device)?;
         let size = frame.surface.physical;
         Rect::full(size).validate(size)?;
         if frame.atlas_size != self.gpu.size || frame.bytes().len() > self.gpu.capacity() {
@@ -105,7 +133,7 @@ impl<'p> Submitter<'p> {
                 "UI atlas size or instance capacity mismatch",
             ));
         }
-        let mut transfers = Transfers::default();
+
         if self.storage == Storage::NeedsReinitialize {
             // Restore scratch in a separate command so recovery fits the same
             // transfer budget as construction. Neither step commits the cursor
@@ -115,41 +143,59 @@ impl<'p> Submitter<'p> {
                 .resize(self.gpu.rows.range().capacity as usize, 0);
             let _ = device.frame(|cmd| cmd.write_buffer(self.gpu.rows, 0, &self.packed))?;
         }
-        let result = device.frame(|cmd| {
-            self.upload(cmd, frame, &mut transfers)?;
-            let mut targets = RenderTargets::new(target, load);
-            targets.viewport = Some(Rect::full(size));
-            let mut slots = frame.slot_breaks.iter().peekable();
-            // DOM exports slots in paint order, including invisible ones.
-            let mut canvases = frame.physical_slots();
-            // An empty pass is only needed when there is no leading UI draw.
-            if frame.batches.is_empty() || slots.peek().is_some_and(|s| s.before_batch == 0) {
-                self.draw(cmd, targets, frame, None, self.gpu.atlas)?;
+        Ok(())
+    }
+    pub(crate) fn paint<F: GpuFrame>(
+        &mut self,
+        cmd: &mut F,
+        frame: &UiFrame<'_>,
+        (target, load): (GpuTextureId, LoadOp),
+        image: &mut impl FnMut(u32) -> Result<GpuTextureId, Error>,
+        mut canvas: impl FnMut(&mut F, PhysicalSlot<'_>) -> Result<(), Error>,
+        transfers: &mut Transfers,
+    ) -> Result<(), Error> {
+        let size = frame.surface.physical;
+        self.upload(cmd, frame, transfers)?;
+        let mut targets = RenderTargets::new(target, load);
+        targets.viewport = Some(Rect::full(size));
+        let mut slots = frame.slot_breaks.iter().peekable();
+        // DOM exports slots in paint order, including invisible ones.
+        let mut canvases = frame.physical_slots();
+        // An empty pass is only needed when there is no leading UI draw.
+        if frame.batches.is_empty() || slots.peek().is_some_and(|s| s.before_batch == 0) {
+            self.draw(cmd, targets, frame, None, self.gpu.atlas)?;
+            targets.load = LoadOp::Load;
+        }
+        for index in 0..=frame.batches.len() {
+            while let Some(entry) = slots.next_if(|s| s.before_batch == index) {
+                let slot = canvases
+                    .find(|s| s.slot.node == entry.node)
+                    .ok_or(Error::Graphics("missing UI canvas slot"))?;
+                if slot.scissor[2] != 0 && slot.scissor[3] != 0 {
+                    canvas(cmd, slot)?;
+                }
+            }
+            if let Some(batch) = frame.batches.get(index) {
+                let texture = match batch.texture {
+                    Texture::Image(key) => image(key)?,
+                    _ => self.gpu.atlas,
+                };
+                self.draw(cmd, targets, frame, Some(batch), texture)?;
                 targets.load = LoadOp::Load;
             }
-            for index in 0..=frame.batches.len() {
-                while let Some(entry) = slots.next_if(|s| s.before_batch == index) {
-                    let slot = canvases
-                        .find(|s| s.slot.node == entry.node)
-                        .ok_or(Error::Graphics("missing UI canvas slot"))?;
-                    if slot.scissor[2] != 0 && slot.scissor[3] != 0 {
-                        canvas(cmd, slot)?;
-                    }
-                }
-                if let Some(batch) = frame.batches.get(index) {
-                    let texture = match batch.texture {
-                        Texture::Image(key) => image(key)?,
-                        _ => self.gpu.atlas,
-                    };
-                    self.draw(cmd, targets, frame, Some(batch), texture)?;
-                    targets.load = LoadOp::Load;
-                }
-            }
-            if slots.next().is_some() {
-                return Err(Error::Graphics("invalid UI canvas order"));
-            }
-            Ok(())
-        });
+        }
+        if slots.next().is_some() {
+            return Err(Error::Graphics("invalid UI canvas order"));
+        }
+        Ok(())
+    }
+    pub(crate) fn finish(
+        &mut self,
+        device: &impl GpuDevice,
+        frame: &UiFrame<'_>,
+        result: Result<Receipt, Error>,
+        transfers: Transfers,
+    ) -> Result<(Receipt, Transfers), Error> {
         let receipt = result.inspect_err(|_| {
             // A failed cancellation can return the original callback error.
             // The queue, not the error variant, tells us whether writes were lost.
@@ -164,7 +210,7 @@ impl<'p> Submitter<'p> {
 
     fn draw(
         &self,
-        cmd: &mut Frame<'_, '_>,
+        cmd: &mut impl GpuFrame,
         targets: RenderTargets,
         frame: &UiFrame<'_>,
         batch: Option<&Batch>,
@@ -220,7 +266,7 @@ impl<'p> Submitter<'p> {
 
     fn upload(
         &mut self,
-        cmd: &mut Frame<'_, '_>,
+        cmd: &mut impl GpuFrame,
         frame: &UiFrame<'_>,
         stats: &mut Transfers,
     ) -> Result<(), Error> {

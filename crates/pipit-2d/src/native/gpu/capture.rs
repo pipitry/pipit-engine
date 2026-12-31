@@ -1,5 +1,5 @@
 use super::*;
-use pipit_sdl::BufferRange;
+use g::BufferRange;
 
 #[derive(Clone, Copy)]
 enum Source {
@@ -36,6 +36,7 @@ struct Copy {
     slot: g::ReadbackId,
     source: Source,
     serial: u64,
+    bytes: Vec<u8>,
 }
 enum PendingCapture {
     Copy(Copy),
@@ -50,7 +51,7 @@ pub(super) struct Readbacks {
 impl Readbacks {
     pub fn prepare(
         &mut self,
-        gpu: &mut Gpu<'_>,
+        gpu: &mut impl GpuDevice,
         queue: &CaptureQueue,
         pool: &Pool,
         assets: &Assets,
@@ -88,10 +89,11 @@ impl Readbacks {
             slot,
             source,
             serial: 0,
+            bytes: Vec::new(),
         }));
         Ok(())
     }
-    pub fn encode(&self, frame: &mut g::Frame<'_, '_>) -> Result<(), Error> {
+    pub fn encode(&self, frame: &mut dyn GpuFrame) -> Result<(), Error> {
         for pending in &self.staged {
             let PendingCapture::Copy(c) = pending else {
                 continue;
@@ -103,9 +105,10 @@ impl Readbacks {
         }
         Ok(())
     }
-    pub fn commit(&mut self, queue: &mut CaptureQueue, serial: u64) {
+    pub fn commit(&mut self, queue: &mut CaptureQueue, serial: u64) -> Result<(), Error> {
+        let mut status = Ok(());
         for pending in self.staged.drain(..) {
-            match pending {
+            let result = match pending {
                 PendingCapture::Stale(id) => queue.stale(id),
                 PendingCapture::Failed(id, reason) => queue.fail(id, reason.into()),
                 PendingCapture::Copy(mut copy) => {
@@ -114,30 +117,35 @@ impl Readbacks {
                     self.pending.push(copy);
                     result
                 }
-            }
-            .expect("validated FIFO prefix");
+            };
+            status = status.and(result.map_err(|_| INVALID));
         }
+        status
     }
-    pub fn rollback(&mut self, gpu: &mut Gpu<'_>) {
+    pub fn rollback(&mut self, gpu: &mut impl GpuDevice) {
         for pending in self.staged.drain(..) {
             if let PendingCapture::Copy(c) = pending {
                 let _ = gpu.release_readback(c.slot);
             }
         }
     }
-    pub fn release(&mut self, gpu: &mut Gpu<'_>) {
+    pub fn release(&mut self, gpu: &mut impl GpuDevice) {
         self.rollback(gpu);
         for c in self.pending.drain(..) {
             let _ = gpu.release_readback(c.slot);
         }
     }
+    pub fn pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
     pub fn finish(
         &mut self,
-        gpu: &mut Gpu<'_>,
+        gpu: &mut impl GpuDevice,
         queue: &mut CaptureQueue,
         pool: &Pool,
         assets: &Assets,
         r: &mut RenderReceipt,
+        wait: bool,
     ) -> Result<(), Error> {
         let mut i = 0;
         while i < self.pending.len() {
@@ -145,15 +153,21 @@ impl Readbacks {
                 i += 1;
                 continue;
             }
-            let c = self.pending.swap_remove(i);
+            let c = &mut self.pending[i];
             if queue.state(c.id) == Some(&CaptureState::Submitted) {
                 let request = queue.source(c.id).ok_or(UNKNOWN)?;
                 if Source::resolve(pool, assets, request).is_none() {
                     queue.stale(c.id).map_err(|_| INVALID)?;
                 } else {
-                    let mut bytes = vec![0; c.source.bytes() as usize];
-                    match gpu.map_readback(c.slot, &mut bytes) {
+                    c.bytes.resize(c.source.bytes() as usize, 0);
+                    let mapped = if wait {
+                        gpu.map_readback_wait(c.slot, &mut c.bytes).map(|()| true)
+                    } else {
+                        gpu.map_readback(c.slot, &mut c.bytes)
+                    };
+                    match mapped {
                         Ok(true) => {
+                            let mut bytes = std::mem::take(&mut c.bytes);
                             match request {
                                 CaptureSource::Image(req, region) => queue.complete(
                                     c.id,
@@ -179,13 +193,14 @@ impl Readbacks {
                             r.completed_captures += 1;
                         }
                         Ok(false) => {
-                            self.pending.push(c);
-                            return Err(INVALID);
+                            i += 1;
+                            continue;
                         }
                         Err(e) => queue.fail(c.id, e.to_string()).map_err(|_| INVALID)?,
                     }
                 }
             }
+            let c = self.pending.swap_remove(i);
             gpu.release_readback(c.slot)?;
         }
         Ok(())

@@ -3,8 +3,11 @@ use super::{FrameCommand::*, *};
 #[test]
 fn sampling_query_preserves_compression_and_color_space() {
     use TextureFormat::*;
-    let _query: fn(&Submitter<'static, 'static, 'static>, TextureFormat) -> bool =
-        Submitter::supports;
+    #[cfg(feature = "sdl")]
+    let _query: fn(
+        &crate::native::sdl::Submitter<'static, 'static, 'static>,
+        TextureFormat,
+    ) -> bool = Submitter::supports;
     for (source, native) in [
         (Bc7Unorm, g::TextureFormat::Bc7Unorm),
         (Bc7UnormSrgb, g::TextureFormat::Bc7UnormSrgb),

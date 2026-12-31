@@ -64,6 +64,48 @@ impl GpuFrame for TransactionFrame<'_, '_, '_> {
     }
 }
 
+// The legacy SDL entry point can share encoders without exposing a branded frame's inner value.
+impl GpuFrame for Frame<'_, '_> {
+    fn write_buffer(&mut self, id: GpuBufferId, offset: u32, data: &[u8]) -> Result<(), Error> {
+        self.write_buffer(id, offset, data)
+    }
+    fn write_texture(&mut self, id: GpuTextureId, data: &[u8]) -> Result<(), Error> {
+        self.write_texture(id, data)
+    }
+    fn patch_texture(&mut self, id: GpuTextureId, rect: Rect, data: &[u8]) -> Result<(), Error> {
+        self.patch_texture(id, rect, data)
+    }
+    fn attachment_pass(&mut self, targets: RenderTargets) -> Result<(), Error> {
+        self.attachment_pass(targets)
+    }
+    fn custom_pass(
+        &mut self,
+        id: CustomPipelineId<'_>,
+        targets: RenderTargets,
+        pass: &CustomDrawPass<'_>,
+    ) -> Result<(), Error> {
+        self.custom_pass(id, targets, pass)
+    }
+    fn dispatch(
+        &mut self,
+        id: ComputePipelineId,
+        dispatch: &ComputeDispatch<'_>,
+    ) -> Result<(), Error> {
+        self.dispatch(id, dispatch)
+    }
+    fn download_region(
+        &mut self,
+        image: GpuTextureId,
+        rect: Rect,
+        dst: ReadbackId,
+    ) -> Result<(), Error> {
+        self.download_region(image, rect, dst)
+    }
+    fn download_buffer(&mut self, range: BufferRange, dst: ReadbackId) -> Result<(), Error> {
+        self.download_buffer(range, dst)
+    }
+}
+
 impl DeviceIdentity for GraphicsDevice<'_> {
     fn identity(&self) -> DeviceId {
         self.identity()

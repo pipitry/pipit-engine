@@ -18,7 +18,7 @@ impl<'p> Resources<'p> {
     }
 
     pub fn new(
-        device: &mut GraphicsDevice<'_>,
+        device: &mut impl GpuDevice,
         program: &'p Program<'p>,
         patch_program: &'p Program<'p>,
         size: [u32; 2],
@@ -89,7 +89,7 @@ impl<'p> Resources<'p> {
         result
     }
 
-    pub fn release(self, device: &mut GraphicsDevice<'_>) -> Result<(), Error> {
+    pub fn release(self, device: &mut impl GpuDevice) -> Result<(), Error> {
         device.release_buffer(self.rows)?;
         device.release_buffer(self.instances)?;
         device.release_sampler(self.sampler)?;
@@ -110,7 +110,7 @@ struct Pending<'p> {
 }
 
 impl Pending<'_> {
-    fn rollback(self, device: &mut GraphicsDevice<'_>) {
+    fn rollback(self, device: &mut impl GpuDevice) {
         for buffer in self.rows.into_iter().chain(self.instances) {
             let _ = device.release_buffer(buffer);
         }

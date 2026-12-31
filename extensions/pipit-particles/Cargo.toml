@@ -26,9 +26,11 @@ workspace = true
 
 [features]
 default = []
-sdl = ["dep:pipit-sdl", "pipit-sdl/gpu"]
+gpu = ["dep:pipit-gpu"]
+sdl = ["gpu", "dep:pipit-sdl", "pipit-sdl/gpu"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
 pipit-sdl = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

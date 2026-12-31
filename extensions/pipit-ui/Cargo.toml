@@ -28,9 +28,11 @@ workspace = true
 default = []
 hot-reload = []
 ttf = ["dep:cc"]
-sdl = ["dep:pipit-sdl"]
+gpu = ["dep:pipit-gpu"]
+sdl = ["gpu", "dep:pipit-sdl"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
 bytemuck = { workspace = true }
 pipit-css = { workspace = true }
 pipit-sdl = { workspace = true, features = ["gpu"], optional = true }

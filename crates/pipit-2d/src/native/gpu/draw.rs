@@ -1,5 +1,5 @@
 use super::*;
-use pipit_sdl::{ComputeBinding, ComputeDispatch};
+use g::{ComputeBinding, ComputeDispatch};
 use pool::{Raster, Target};
 
 type Stage<'a> = [ComputeBinding<'a>; 52];
@@ -51,7 +51,7 @@ impl<'p> Programs<'p> {
         program: &'p g::Program<'p>,
         attributes: &'p [g::Attribute],
         instance: &'p [g::Attribute],
-        format: g::pshd::Format,
+        formats: &[g::pshd::Format],
     ) -> Result<(), Error> {
         if self.shaders.contains_key(&key) {
             return Err(Error::Graphics("duplicate shader key"));
@@ -59,7 +59,7 @@ impl<'p> Programs<'p> {
         // Compare the actual backend entry points and code once at registration.
         // Repackaging the same pair or creating another raster variant is not
         // evidence of a different program. Registrations are immutable per queue.
-        let stages = program.select(&[format])?;
+        let stages = program.select(formats)?;
         let canonical = self
             .shaders
             .values()
@@ -80,7 +80,7 @@ impl<'p> Programs<'p> {
     }
     pub fn prepare(
         &mut self,
-        gpu: &mut Gpu<'_>,
+        gpu: &mut impl GpuDevice,
         view: View,
         key: u32,
         mode: BlendMode,
@@ -111,7 +111,7 @@ impl<'p> Programs<'p> {
         }
         Ok(())
     }
-    pub fn release(&mut self, gpu: &mut Gpu<'_>) {
+    pub fn release(&mut self, gpu: &mut impl GpuDevice) {
         for (_, s) in self.shaders.drain() {
             for p in s.variants {
                 let _ = gpu.release_custom_pipeline(p.id);
@@ -160,7 +160,7 @@ impl Encoder<'_, '_> {
     }
     pub fn compute(
         &self,
-        frame: &mut g::Frame<'_, '_>,
+        frame: &mut dyn GpuFrame,
         key: u32,
         groups: [u32; 3],
         input: &[Binding<'_>],
@@ -208,7 +208,7 @@ impl Encoder<'_, '_> {
     }
     pub fn draw(
         &mut self,
-        frame: &mut g::Frame<'_, '_>,
+        frame: &mut dyn GpuFrame,
         pass: &mut Pass<'_>,
         material: Material<'_>,
         draw: g::DrawStream<'_>,
@@ -243,7 +243,7 @@ impl Encoder<'_, '_> {
     }
     pub fn quads(
         &mut self,
-        frame: &mut g::Frame<'_, '_>,
+        frame: &mut dyn GpuFrame,
         pass: &mut Pass<'_>,
         scene: &PreparedScene<'_>,
         textures: &[ImageSource],
@@ -304,7 +304,7 @@ pub(super) struct Pass<'a> {
 impl Pass<'_> {
     fn issue(
         &mut self,
-        frame: &mut g::Frame<'_, '_>,
+        frame: &mut dyn GpuFrame,
         shader: &Shader<'_>,
         pass: g::CustomDrawPass<'_>,
         viewport: Rect,
@@ -321,7 +321,7 @@ impl Pass<'_> {
         self.drawn = true;
         Ok(())
     }
-    pub fn finish(self, frame: &mut g::Frame<'_, '_>, store: &Store<'_>) -> Result<(), Error> {
+    pub fn finish(self, frame: &mut dyn GpuFrame, store: &Store<'_>) -> Result<(), Error> {
         if !self.drawn {
             frame.attachment_pass(
                 self.target

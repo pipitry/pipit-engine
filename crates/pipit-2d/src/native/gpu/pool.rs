@@ -75,7 +75,7 @@ fn valid_format(key: CameraKey) -> bool {
     ) && (key.composite != CompositeSpace::Linear || key.format.srgb())
 }
 
-impl Submitter<'_, '_, '_> {
+impl<G: GpuDevice> Submitter<'_, '_, G> {
     /// Stronger than has_target: only the still-live, identically configured
     /// attachment can provide the preserved pixels for an incremental redraw.
     pub fn retains_view(&self, view: View) -> bool {
@@ -107,7 +107,7 @@ pub(super) struct Target {
     filter: SamplerFilter,
 }
 impl Target {
-    fn create(gpu: &mut Gpu<'_>, view: View) -> Result<Self, Error> {
+    fn create(gpu: &mut impl GpuDevice, view: View) -> Result<Self, Error> {
         let desc = Attachments::new(view.key, view.camera.target());
         let sampler = gpu.gpu_sampler(g::Filter::Linear, g::AddressMode::ClampToEdge)?;
         let color = gpu.gpu_texture(desc.color).inspect_err(|_| {
@@ -134,7 +134,7 @@ impl Target {
         }
         Ok(t)
     }
-    fn release(self, gpu: &mut Gpu<'_>) {
+    fn release(self, gpu: &mut impl GpuDevice) {
         for id in [Some(self.color), self.depth, self.resolve, self.stored]
             .into_iter()
             .flatten()
@@ -146,7 +146,7 @@ impl Target {
     pub fn output(&self) -> g::GpuTextureId {
         self.stored.or(self.resolve).unwrap_or(self.color)
     }
-    pub fn store(&self, frame: &mut g::Frame<'_, '_>, store: &Store<'_>) -> Result<(), Error> {
+    pub fn store(&self, frame: &mut dyn GpuFrame, store: &Store<'_>) -> Result<(), Error> {
         let Some(dst) = self.stored else {
             return Ok(());
         };
@@ -199,7 +199,7 @@ pub(super) struct Pool {
 impl Pool {
     pub fn set_sampler(
         &mut self,
-        gpu: &mut Gpu<'_>,
+        gpu: &mut impl GpuDevice,
         id: u64,
         mode: SamplerFilter,
     ) -> Result<(), Error> {
@@ -237,7 +237,7 @@ impl Pool {
             }
         }
     }
-    pub fn stage(&mut self, gpu: &mut Gpu<'_>, view: View) -> Result<(), Error> {
+    pub fn stage(&mut self, gpu: &mut impl GpuDevice, view: View) -> Result<(), Error> {
         let key = view.key;
         if !valid_format(key) || key.projection.matrix(&view.camera).is_none() {
             return Err(Error::Graphics("invalid view key"));
@@ -266,7 +266,7 @@ impl Pool {
         self.peak = self.peak.max(self.live);
         Ok(())
     }
-    pub fn rollback(&mut self, gpu: &mut Gpu<'_>) {
+    pub fn rollback(&mut self, gpu: &mut impl GpuDevice) {
         if let Some(t) = self.staged.take() {
             self.free(gpu, t);
         }
@@ -287,11 +287,11 @@ impl Pool {
     pub fn forget(&mut self, id: u64) {
         self.generations.remove(&id);
     }
-    fn free(&mut self, gpu: &mut Gpu<'_>, t: Target) {
+    fn free(&mut self, gpu: &mut impl GpuDevice, t: Target) {
         self.live -= usize::from(t.resolve.is_some());
         t.release(gpu);
     }
-    pub fn collect(&mut self, gpu: &mut Gpu<'_>, done: u64) {
+    pub fn collect(&mut self, gpu: &mut impl GpuDevice, done: u64) {
         self.retired_samplers.retain(|&(serial, sampler)| {
             if serial <= done {
                 let _ = gpu.release_sampler(sampler);
@@ -314,7 +314,7 @@ impl Pool {
         r.msaa_attachments = self.live;
         r.msaa_peak_attachments = self.peak;
     }
-    pub fn release(&mut self, gpu: &mut Gpu<'_>) {
+    pub fn release(&mut self, gpu: &mut impl GpuDevice) {
         self.rollback(gpu);
         self.collect(gpu, u64::MAX);
         for (_, t) in self.active.drain() {
