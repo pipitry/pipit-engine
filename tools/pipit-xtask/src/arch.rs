@@ -141,7 +141,7 @@ fn lower(owner: &str) -> &'static str {
     match owner {
         "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl",
         "pipit-2d" => "pipit-core pipit-sdl",
-        "pipit-sdl" | "pipit-shaderc" => "pipit-pshd",
+        "pipit-gpu" | "pipit-sdl" | "pipit-shaderc" => "pipit-pshd",
         "pipit-window" => "pipit-sdl",
         "pipit-headless" => "pipit-core pipit-ecs",
 
@@ -230,6 +230,7 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         }
         "pipit-2d" if n == "pipit-pshd" => return false,
         "pipit-pshd" => return false,
+        "pipit-gpu" => return n == "pipit-pshd" && transition::contract_edge(p, d),
         "pipit-shaderc" => return d.kind.is_none() && listed("pipit-pshd serde_json", n),
         "pipit-sdl" => {
             return match n {
@@ -300,7 +301,10 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
     };
     for (path, src) in files.iter().filter(|(p, _)| repo::engine_path(p)) {
         ensure!(clean(path) && clean(src), "forbidden token in {path}");
-        if path.starts_with("crates/pipit-ecs/") || path.starts_with("crates/pipit-headless/") {
+        if path.starts_with("crates/pipit-ecs/")
+            || path.starts_with("crates/pipit-headless/")
+            || path.starts_with("crates/pipit-gpu/")
+        {
             ensure!(
                 !src.to_ascii_lowercase().contains("bevy_"),
                 "{path}: framework reference"
@@ -323,6 +327,7 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                 | "pipit-full"
                 | "pipit-headless"
                 | "pipit-pshd"
+                | "pipit-gpu"
                 | "pipit-shaderc"
                 | "pipit-window"
         ) {
@@ -332,6 +337,12 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                     .all(|t| !t.kind.iter().any(|k| k == "custom-build")),
                 "{}: native build script",
                 p.name
+            );
+        }
+        if p.name == "pipit-gpu" {
+            ensure!(
+                p.dependencies.len() == 1 && p.features.len() == 1,
+                "pipit-gpu: expected just the shader model and empty defaults"
             );
         }
         if pipit(&p.name) {
@@ -408,6 +419,24 @@ pub fn check(
     Ok(roots)
 }
 pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
+    if path == "crates/pipit-gpu/Cargo.toml" {
+        let deps = t
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .context("missing contract dependency")?;
+        ensure!(
+            deps.len() == 1
+                && deps
+                    .get("pipit-pshd")
+                    .and_then(toml::Value::as_table)
+                    .is_some_and(|spec| spec.len() == 1
+                        && spec.get("workspace").and_then(toml::Value::as_bool) == Some(true))
+                && ["target", "dev-dependencies", "build-dependencies"]
+                    .iter()
+                    .all(|k| t.get(k).is_none()),
+            "{path}: only the workspace shader reader is permitted"
+        );
+    }
     tables_with(path, t, banned)
 }
 pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Result<()> {

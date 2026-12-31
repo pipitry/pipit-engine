@@ -18,6 +18,18 @@ fn gates(owner: &str) -> &'static str {
     }
 }
 
+/// Mandatory, local, feature-free model edges cannot hide target-specific code.
+pub(super) fn contract_edge(p: &Package, d: &Dep) -> bool {
+    d.kind.is_none()
+        && d.target.is_none()
+        && d.path.is_some()
+        && d.rename.is_none()
+        && !d.optional
+        && !d.uses_default_features
+        && d.features.is_empty()
+        && d.forwarded(p).next().is_none()
+}
+
 pub(super) fn valid(p: &Package, d: &Dep) -> bool {
     let (owner, name) = (p.name.as_str(), d.name.as_str());
     if p.features

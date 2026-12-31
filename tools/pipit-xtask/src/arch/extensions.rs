@@ -242,6 +242,7 @@ fn diagnostic(fault: Fault, names: &[&str]) -> anyhow::Error {
     match fault {
         Fault::CoreBoundary(a, b) => anyhow::anyhow!("core boundary: {}", pair(a, b)),
         Fault::FacadeBoundary(a, b) => anyhow::anyhow!("facade boundary: {}", pair(a, b)),
+        Fault::GraphicsBoundary(a, b) => anyhow::anyhow!("graphics boundary: {}", pair(a, b)),
         Fault::HostBoundary(a, b) => anyhow::anyhow!("host dependency: {}", pair(a, b)),
         Fault::Pending(a, b) => anyhow::anyhow!("ready depends on blocked package: {}", pair(a, b)),
         Fault::Undeclared(a, b) => anyhow::anyhow!("missing requires_extensions: {}", pair(a, b)),
@@ -322,6 +323,18 @@ fn order<'a>(g: &'a Graph, members: &Members<'a>) -> Result<Vec<&'a str>> {
         nodes.push(node);
     }
     let sorted = validate::<LIMIT>(&nodes).map_err(|e| diagnostic(e, &names))?;
+    use arch_contract::GraphicsRole;
+    let roles: Vec<_> = names
+        .iter()
+        .map(|&name| match name {
+            "pipit-gpu" => GraphicsRole::Contract,
+            "pipit-pshd" => GraphicsRole::Shader,
+            "pipit-sdl" => GraphicsRole::Sdl,
+            "pipit-wgpu" => GraphicsRole::Alternate,
+            _ => GraphicsRole::Other,
+        })
+        .collect();
+    arch_contract::graphics(&nodes, &roles).map_err(|e| diagnostic(e, &names))?;
     // The quotient must be acyclic even when different helpers own the two
     // directions and there is no package-level cycle. Declarations are exact.
     let mut families = nodes.clone();

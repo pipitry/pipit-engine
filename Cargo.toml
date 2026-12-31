@@ -9,6 +9,7 @@ members = [
     "crates/pipit-headless",
     "crates/pipit-playback",
     "crates/pipit-pshd",
+    "crates/pipit-gpu",
     "crates/pipit-sdl",
     "crates/pipit-window",
     "crates/pipit-engine",
@@ -65,6 +66,7 @@ pipit-full = { version = "0.1.0", path = "crates/pipit-full", default-features =
 pipit-headless = { version = "0.1.0", path = "crates/pipit-headless", default-features = false }
 pipit-playback = { version = "0.1.0", path = "crates/pipit-playback", default-features = false }
 pipit-pshd = { version = "0.1.0", path = "crates/pipit-pshd", default-features = false }
+pipit-gpu = { version = "0.1.0", path = "crates/pipit-gpu", default-features = false }
 pipit-sdl = { version = "0.1.0", path = "crates/pipit-sdl", default-features = false }
 pipit-window = { version = "0.1.0", path = "crates/pipit-window", default-features = false }
 pipit-addressables = { version = "0.1.0", path = "extensions/pipit-addressables", default-features = false }

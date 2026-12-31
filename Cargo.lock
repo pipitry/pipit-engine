@@ -752,6 +752,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pipit-gpu"
+version = "0.1.0"
+dependencies = [
+ "pipit-pshd",
+]
+
+[[package]]
 name = "pipit-headless"
 version = "0.1.0"
 dependencies = [

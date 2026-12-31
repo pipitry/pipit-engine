@@ -47,6 +47,11 @@ expression = "LicenseRef-MITNC-1.0"
 license-files = [{ path = "LICENSE", hash = 0x83546ef5 }]
 
 [[licenses.clarify]]
+crate = "pipit-gpu"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0x83546ef5 }]
+
+[[licenses.clarify]]
 crate = "pipit-sdl"
 expression = "LicenseRef-MITNC-1.0"
 license-files = [{ path = "LICENSE", hash = 0x83546ef5 }]

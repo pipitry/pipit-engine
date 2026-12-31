@@ -30,6 +30,7 @@ pub struct Node {
 pub enum Fault {
     InvalidIndex,
     CoreBoundary(usize, usize),
+    GraphicsBoundary(usize, usize),
     HostBoundary(usize, usize),
     FacadeBoundary(usize, usize),
     Pending(usize, usize),
@@ -106,6 +107,57 @@ pub fn validate<const N: usize>(nodes: &[Node]) -> Result<[usize; N], Fault> {
     Ok(order)
 }
 
+/// A separate projection: backend membership is orthogonal to package kind.
+/// Only workspace edges enter this graph. The auditor also checks external
+/// dependencies, manifest tables, lock entries and resolved feature sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsRole {
+    Contract,
+    Shader,
+    Sdl,
+    Alternate,
+    Other,
+}
+
+/// Compute the transitive closure by admitting one intermediate at a time.
+pub fn graphics(nodes: &[Node], roles: &[GraphicsRole]) -> Result<(), Fault> {
+    use GraphicsRole::*;
+    let n = nodes.len();
+    if roles.len() != n || n > 64 {
+        return Err(Fault::InvalidIndex);
+    }
+    let mut closure = [0u64; 64];
+    for (i, node) in nodes.iter().enumerate() {
+        if n < 64 && node.dependencies >> n != 0 {
+            return Err(Fault::InvalidIndex);
+        }
+        closure[i] = node.dependencies;
+    }
+    for via in 0..n {
+        let next = closure[via];
+        for row in &mut closure[..n] {
+            if *row & (1 << via) != 0 {
+                *row |= next;
+            }
+        }
+    }
+    for (i, &source) in roles.iter().enumerate() {
+        for (j, &target) in roles.iter().enumerate() {
+            if closure[i] & (1 << j) != 0
+                && match source {
+                    Contract => target != Shader,
+                    Sdl => target == Alternate,
+                    Alternate => target == Sdl,
+                    _ => false,
+                }
+            {
+                return Err(Fault::GraphicsBoundary(i, j));
+            }
+        }
+    }
+    Ok(())
+}
+
 // Independent reachability oracle: each round adds one hop. Any reachable
 // pair has a simple path of length < N (a shortest cycle has length <= N).
 #[cfg(kani)]
@@ -146,6 +198,48 @@ fn reaches(nodes: &[Node; SIZE], from: usize, to: usize) -> bool {
         }
     }
     seen & (1 << to) != 0
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_gpu_contract_never_reaches_driver() {
+    use GraphicsRole::*;
+    let nodes = symbolic();
+    let roles = [
+        Contract,
+        if kani::any() { Shader } else { Other },
+        if kani::any() { Sdl } else { Alternate },
+    ];
+    let accepted = graphics(&nodes, &roles).is_ok();
+    kani::cover!(accepted && reaches(&nodes, 0, 1));
+    kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
+    if accepted {
+        for (i, &role) in roles.iter().enumerate() {
+            assert!(!reaches(&nodes, 0, i) || role == Shader);
+        }
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_graphics_backends_are_independent() {
+    use GraphicsRole::*;
+    let nodes = symbolic();
+    let roles = [Sdl, if kani::any() { Contract } else { Other }, Alternate];
+    let accepted = graphics(&nodes, &roles).is_ok();
+    kani::cover!(
+        accepted
+            && roles[1] == Contract
+            && nodes[0].dependencies == 2
+            && nodes[2].dependencies == 2
+    );
+    kani::cover!(!accepted && nodes[2].dependencies == 2 && nodes[1].dependencies == 1);
+    if accepted {
+        assert!(!reaches(&nodes, 0, 2));
+        assert!(!reaches(&nodes, 2, 0));
+    }
 }
 
 #[cfg(kani)]

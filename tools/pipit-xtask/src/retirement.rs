@@ -30,6 +30,18 @@ fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
                 .is_some_and(|v| semver::Version::parse(v).is_ok()),
             "{path}: invalid package version for {name}"
         );
+        if name == "pipit-gpu" {
+            ensure!(
+                entry.get("source").is_none()
+                    && entry
+                        .get("dependencies")
+                        .and_then(Value::as_array)
+                        .is_some_and(
+                            |deps| deps.len() == 1 && deps[0].as_str() == Some("pipit-pshd")
+                        ),
+                "{path}: invalid graphics contract lock edges"
+            );
+        }
         ensure!(!denied(name), "{path}: retired package {name}");
     }
     Ok(())
@@ -95,6 +107,24 @@ pub fn check_with(files: &Files, extensions: bool, denied: fn(&str) -> bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn contract_lock_cannot_hide_a_driver() {
+        let check = |deps: &str| {
+            let data = format!(
+                "version=4\n[[package]]\nname='pipit-gpu'\nversion='0.1.0'\ndependencies=[{deps}]"
+            );
+            lock(
+                &Files::from([("Cargo.lock".into(), data)]),
+                "Cargo.lock",
+                retired,
+            )
+        };
+        check("'pipit-pshd'").unwrap();
+        for deps in ["", "'pipit-sdl'", "'pipit-pshd','driver'"] {
+            assert!(check(deps).is_err());
+        }
+    }
+
     #[test]
     fn lock_mutations() {
         for near in [

@@ -13,13 +13,14 @@ pub const EXTENSIONS: [&str; 10] = [
     "pipit-css",
     "pipit-ui-macros",
 ];
-pub(super) const ENGINES: [&str; 11] = [
+pub(super) const ENGINES: [&str; 12] = [
     "pipit-engine",
     "pipit-full",
     "pipit-core",
     "pipit-ecs",
     "pipit-headless",
     "pipit-pshd",
+    "pipit-gpu",
     "pipit-sdl",
     "pipit-2d",
     "pipit-window",
@@ -280,7 +281,7 @@ pub fn inventory(g: &Graph, files: &Files) -> Result<()> {
         .as_table()
         .context("missing export inventory")?;
     ensure!(
-        paths.len() == 23 && g.len() == paths.len(),
+        paths.len() == 24 && g.len() == paths.len(),
         "unexpected workspace membership"
     );
     ensure!(
@@ -395,7 +396,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert_eq!(checked, 11);
+        assert_eq!(checked, ENGINES.len());
     }
 
     #[test]

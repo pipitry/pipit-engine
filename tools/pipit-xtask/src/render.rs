@@ -10,6 +10,7 @@ pub fn check(files: &Files, roots: &arch::TargetRoots) -> Result<()> {
 pub fn per_file(path: &str, s: &str) -> Result<()> {
     if path.starts_with("crates/pipit-2d/src/native/sdl")
         || path.starts_with("crates/pipit-sdl/src/")
+        || path.starts_with("crates/pipit-gpu/src/")
     {
         owner_thread(path, s)?;
     }
@@ -136,6 +137,7 @@ fn instance_vertex_contract() {
     for path in [
         "crates/pipit-2d/src/native/sdl/mod.rs",
         "crates/pipit-sdl/src/gpu.rs",
+        "crates/pipit-gpu/src/device.rs",
     ] {
         assert!(per_file(path, "std::thread::spawn(work)").is_err());
     }

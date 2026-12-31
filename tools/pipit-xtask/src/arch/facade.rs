@@ -118,6 +118,17 @@ pub(super) fn inventory(p: &Package) -> Result<()> {
 }
 
 #[test]
+fn contract_is_transitive_not_a_facade_gate() {
+    let p = &workspace_graph()["pipit-engine"];
+    let d = Dep {
+        name: "pipit-gpu".into(),
+        ..Default::default()
+    };
+    assert!(!edge(p, &d));
+    assert!(!p.features.contains_key("gpu"));
+}
+
+#[test]
 fn no_hidden_or_mandatory_extensions() {
     let facade = &workspace_graph()["pipit-engine"];
     inventory(facade).unwrap();

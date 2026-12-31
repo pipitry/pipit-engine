@@ -1,6 +1,62 @@
 use super::*;
 
 #[test]
+fn contract_accepts_only_the_local_feature_free_reader() {
+    let g = workspace_graph();
+    let p = &g["pipit-gpu"];
+    let reader = &p.dependencies[0];
+    assert!(edge(p, reader));
+    let path = "crates/pipit-gpu/Cargo.toml";
+    let base = "[dependencies]\npipit-pshd = { workspace = true }\n";
+    check_tables(path, &toml::from_str(base).unwrap()).unwrap();
+    for kind in [None, Some("dev"), Some("build")] {
+        for target in [None, Some("cfg(windows)")] {
+            for name in [
+                "pipit-sdl",
+                "pipit-window",
+                "cc",
+                "driver",
+                "sdl3-sys",
+                "wgpu",
+            ] {
+                let dep = Dep {
+                    name: name.into(),
+                    kind: kind.map(String::from),
+                    target: target.map(String::from),
+                    ..reader.clone()
+                };
+                assert!(!edge(p, &dep));
+                let scope = target.map(|t| format!("target.'{t}'.")).unwrap_or_default();
+                let prefix = kind.map(|k| format!("{k}-")).unwrap_or_default();
+                let table = if scope.is_empty() && prefix.is_empty() {
+                    String::new()
+                } else {
+                    format!("[{scope}{prefix}dependencies]\n")
+                };
+                let bad = format!("{base}{table}hidden = {{ package = '{name}', version = '1' }}");
+                assert!(check_tables(path, &toml::from_str(&bad).unwrap()).is_err());
+            }
+        }
+    }
+    for dep in [
+        Dep {
+            features: vec!["encode".into()],
+            ..reader.clone()
+        },
+        Dep {
+            path: None,
+            ..reader.clone()
+        },
+        Dep {
+            rename: Some("other".into()),
+            ..reader.clone()
+        },
+    ] {
+        assert!(!edge(p, &dep));
+    }
+}
+
+#[test]
 fn extension_is_not_a_core_dev_escape() {
     let graph = workspace_graph();
     for owner in graph

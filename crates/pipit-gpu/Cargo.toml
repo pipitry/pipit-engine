@@ -1,0 +1,26 @@
+[package]
+name = "pipit-gpu"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Safe graphics and compute contracts for Pipit rendering backends"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["pipit", "graphics", "compute", "gpu"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+pipit-pshd = { workspace = true }

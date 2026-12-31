@@ -170,8 +170,10 @@ fn drawing_or_data_edge(p: &Package, d: &Dep) -> bool {
             && d.forwarded(p).next().is_none();
     }
     if candidate(o) && !known_profile(o) && pipit(n) {
-        return !listed("pipit-sdl pipit-full pipit-engine pipit-2d pipit-window", n)
-            && d.features.is_empty()
+        return !listed(
+            "pipit-gpu pipit-sdl pipit-full pipit-engine pipit-2d pipit-window",
+            n,
+        ) && d.features.is_empty()
             && d.forwarded(p).next().is_none();
     }
     if (d.path.is_some() || n.starts_with("pipit-") || n == "pipit") && !listed(lower(o), n) {

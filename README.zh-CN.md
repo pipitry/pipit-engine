@@ -24,7 +24,7 @@ Pipit 是一款轻量的 Rust 2D 游戏引擎。确定性模拟无需窗口即�
 
 ```mermaid
 flowchart LR
-    C["核心 · 10 个包"] --> E["扩展 · 10 个包"]
+    C["核心 · 11 个包"] --> E["扩展 · 10 个包"]
     E --> F["门面 · pipit-engine"]
     C --> F
     C -->|pipit-pshd| T["CLI · pipit-shaderc"]
@@ -37,6 +37,7 @@ flowchart LR
 | 核心 | [pipit-ecs](https://crates.io/crates/pipit-ecs) | 类型化组件表、世界与调度 |
 | 核心 | [pipit-headless](https://crates.io/crates/pipit-headless) | 固定步长执行器与唤醒时限 |
 | 核心 | [pipit-pshd](https://crates.io/crates/pipit-pshd) | 着色器包读取与校验 |
+| 核心 | [pipit-gpu](https://crates.io/crates/pipit-gpu) | 安全的跨后端图形与计算契约 |
 | 核心 | [pipit-sdl](https://crates.io/crates/pipit-sdl) | SDL3 图形、计算、窗口与音频流 |
 | 核心 | [pipit-window](https://crates.io/crates/pipit-window) | 输入快照、焦点与窗口策略 |
 | 核心 | [pipit-2d](https://crates.io/crates/pipit-2d) | 相机、变换与精灵批处理 |

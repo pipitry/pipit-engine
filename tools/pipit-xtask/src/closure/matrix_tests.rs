@@ -87,6 +87,7 @@ fn platform_models_and_bridges_have_exact_closures() {
         .flat_map(|&(name, flags)| flags.iter().map(move |&f| (name, f)))
         .collect();
     for (name, flags) in [
+        ("pipit-gpu", "default all"),
         ("pipit-pshd", "default encode all"),
         ("pipit-shaderc", "default all"),
         ("pipit-sdl", "default gpu audio window full all"),
@@ -109,6 +110,12 @@ fn platform_models_and_bridges_have_exact_closures() {
             let mut good = format!("pipit-pshd v0|{shader}");
             if name == "pipit-shaderc" {
                 good += "\npipit-shaderc v0|\nserde_json v0|std\nserde_core v0|";
+            } else if name == "pipit-gpu" {
+                good += if flag.is_empty() {
+                    "\npipit-gpu v0|"
+                } else {
+                    "\npipit-gpu v0|default"
+                };
             } else if name != "pipit-pshd" {
                 let device = match (name, flag) {
                     ("pipit-sdl", "default") => "default",
@@ -125,6 +132,9 @@ fn platform_models_and_bridges_have_exact_closures() {
                 CLIENT,
                 "bevy_ecs bevy_app bevy_reflect wgpu-types rodio sdl3-sys alien-host",
             ];
+            if name == "pipit-gpu" {
+                bad.push("pipit-sdl pipit-window pipit-shaderc helper");
+            }
             if subsystem.is_empty() {
                 bad.push("cc find-msvc-tools shlex");
             } else {

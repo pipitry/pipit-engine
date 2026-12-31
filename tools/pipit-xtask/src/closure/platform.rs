@@ -3,6 +3,7 @@
 use super::*;
 
 pub const CASES: &[(&str, &[&str])] = &[
+    ("pipit-gpu", &["", "default", "all"]),
     ("pipit-pshd", &["", "default", "encode", "all"]),
     ("pipit-shaderc", &["", "default", "all"]),
     (
@@ -38,7 +39,7 @@ fn subsystems(name: &str, flags: &str) -> Option<&'static str> {
             "full" | "all" => "gpu audio window full",
             _ => "",
         }),
-        "pipit-pshd" | "pipit-shaderc" => Some(""),
+        "pipit-gpu" | "pipit-pshd" | "pipit-shaderc" => Some(""),
         "pipit-window" => match flags {
             "sdl" | "default,sdl" | "all" => Some("window"),
             _ => Some(""),
@@ -51,6 +52,10 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
     let has = |f: &str| enabled.split([',', ' ']).any(|x| x == f);
     let native = subsystems(name, flags)?;
     let allowed = match dep {
+        "pipit-gpu" => {
+            name == "pipit-gpu"
+                && standalone::exact(enabled, if flags.is_empty() { "" } else { "default" })
+        }
         "pipit-pshd" => standalone::exact(
             enabled,
             match (name, flags) {
