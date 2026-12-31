@@ -137,6 +137,11 @@ pub fn audit<'a>(
             .next()
             .context("missing dependency")?;
         let has = |flag: &str| enabled.split([',', ' ']).any(|s| s == flag);
+        let version = pkg
+            .split_whitespace()
+            .nth(1)
+            .and_then(|v| v.strip_prefix('v'));
+        let authorized = shader::row(name, dep, version, enabled).unwrap_or_else(|| !banned(dep));
         packages.insert(dep);
         let mobile = matches!(target, ANDROID | IOS);
         ensure!(
@@ -144,7 +149,11 @@ pub fn audit<'a>(
                 .split([',', ' '])
                 .any(|f| crate::retirement::obsolete(dep, f) && dep.starts_with("pipit"))
                 && !forbidden(dep, enabled)
-                && !banned(dep)
+                && authorized
+                && (name == shader::COMPILER || dep != shader::COMPILER)
+                && (dep != "pipit-pshd"
+                    || matches!(name, "pipit-pshd" | shader::COMPILER)
+                    || !(has("encode") || has("portable")))
                 && !(mobile && listed("x11-dl wayland-client", dep)),
             "unexpected {row}"
         );
@@ -261,6 +270,9 @@ pub(crate) fn native(root: &Path, denied: &[&str]) -> Result<()> {
 pub fn check_headless_tests(root: &Path, name: &str, flags: &str, denied: &[&str]) -> Result<()> {
     let tests = resolved(root, name, flags, "all", true)?;
     reject_tokens(&tests, denied)?;
+    audit(name, "all", &tests, |dep, flags| {
+        dep == "pipit-pshd" && !standalone::exact(flags, "")
+    })?;
     headless_budget(&tests)
 }
 fn headless_budget(tests: &str) -> Result<()> {

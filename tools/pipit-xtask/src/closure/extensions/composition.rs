@@ -51,7 +51,8 @@ pub(super) fn denied_capability(name: &str, flags: &str, dep: &str, enabled: &st
                 && exact(enabled, "")
         }
         _ => {
-            return arch::extensions::host_token(dep)
+            return crate::shader::restricted(dep)
+                || arch::extensions::host_token(dep)
                 || listed(
                     "pipit-engine pipit-shaderc metal sdl3-sys cpal alsa alsa-sys coreaudio-sys ash rodio winit pipit-flow",
                     dep,

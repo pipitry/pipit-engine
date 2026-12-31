@@ -31,6 +31,7 @@ pub enum Fault {
     InvalidIndex,
     CoreBoundary(usize, usize),
     GraphicsBoundary(usize, usize),
+    OfflineBoundary(usize),
     HostBoundary(usize, usize),
     FacadeBoundary(usize, usize),
     Pending(usize, usize),
@@ -158,6 +159,38 @@ pub fn graphics(nodes: &[Node], roles: &[GraphicsRole]) -> Result<(), Fault> {
     Ok(())
 }
 
+/// Metadata projections, not inferred from the workspace dependency bits:
+/// Naga is external; the two PSHD capabilities are features on a local edge.
+/// No workspace package may consume the compiler as a helper, even indirectly.
+pub fn offline(
+    nodes: &[Node],
+    compiler: Option<usize>,
+    naga: u64,
+    encode: u64,
+    portable: u64,
+) -> Result<(), Fault> {
+    let n = nodes.len();
+    if n > 64 || compiler.is_some_and(|i| i >= n) {
+        return Err(Fault::InvalidIndex);
+    }
+    let owner = compiler.map_or(0, |i| 1u64 << i);
+    let mismatch = (naga ^ owner) | (encode ^ owner) | (portable ^ owner);
+    if mismatch != 0 {
+        let i = mismatch.trailing_zeros() as usize;
+        return Err(if i < n {
+            Fault::OfflineBoundary(i)
+        } else {
+            Fault::InvalidIndex
+        });
+    }
+    for (i, node) in nodes.iter().enumerate() {
+        if node.dependencies & owner != 0 {
+            return Err(Fault::OfflineBoundary(i));
+        }
+    }
+    Ok(())
+}
+
 // Independent reachability oracle: each round adds one hop. Any reachable
 // pair has a simple path of length < N (a shortest cycle has length <= N).
 #[cfg(kani)]
@@ -198,6 +231,32 @@ fn reaches(nodes: &[Node; SIZE], from: usize, to: usize) -> bool {
         }
     }
     seen & (1 << to) != 0
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_offline_capabilities_do_not_reach_runtime() {
+    let nodes = symbolic();
+    let mask = || u64::from(kani::any::<u8>() & 7);
+    let (naga, encode, portable) = (mask(), mask(), mask());
+    let compiler = kani::any::<bool>().then_some(2);
+    let accepted = offline(&nodes, compiler, naga, encode, portable).is_ok();
+    kani::cover!(accepted && naga == 4 && nodes[2].dependencies == 1);
+    kani::cover!(!accepted && naga == 5 && encode == 4 && portable == 4);
+    kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
+    if accepted {
+        for root in 0..SIZE {
+            for destination in 0..SIZE {
+                if (naga | encode | portable) & (1 << destination) != 0 {
+                    assert!(Some(destination) == compiler);
+                    assert!(!reaches(&nodes, root, destination));
+                }
+            }
+        }
+        assert!(naga == encode && naga == portable);
+        assert!((naga != 0) == compiler.is_some());
+    }
 }
 
 #[cfg(kani)]

@@ -102,6 +102,55 @@ fn real_programs_rebuild_identically_and_select_native_entries() {
 
 #[test]
 #[ignore = "requires slangc, spirv-val and spirv-cross"]
+fn portable_rebuild_preserves_legacy_payloads_and_rejects_wgsl_drift() {
+    let tmp = Temp::new("wgsl");
+    tmp.fixture("tint");
+    let args = [
+        "compile", "fragment", "shade", "in.slang", "out.pshd", "--msl", "--wgsl",
+    ];
+    tmp.invoke(&args[..6], true);
+    let old = tmp.bytes();
+    assert!(old.starts_with(pipit_pshd::MAGIC));
+    tmp.invoke(&args, true);
+    tmp.invoke(&["check", "out.pshd"], true);
+    let bytes = tmp.bytes();
+    assert!(bytes.starts_with(pipit_pshd::MAGIC_V2));
+    let package = Shader::from_bytes(&bytes).unwrap();
+    let [spv, msl, wgsl] = package.payloads() else {
+        panic!("missing payload");
+    };
+    assert_eq!([*spv, *msl], Shader::from_bytes(&old).unwrap().payloads());
+    assert_eq!(wgsl.format, Format::Wgsl);
+    assert_eq!(wgsl.entry, "pipit_main");
+    let source = str::from_utf8(wgsl.code).unwrap();
+    assert!(source.contains("@binding(32)") && source.contains("fn pipit_main("));
+    let wrong = source.replace("@binding(32)", "@binding(33)");
+    let mismatch = encode(
+        "shade",
+        package.layout(),
+        &[
+            (spv.format, spv.code),
+            (msl.format, msl.code),
+            (wgsl.format, wrong.as_bytes()),
+        ],
+    )
+    .unwrap();
+    fs::write(tmp.0.join("out.pshd"), mismatch).unwrap();
+    assert!(
+        tmp.invoke(&["check", "out.pshd"], false)
+            .contains("differs from package")
+    );
+    tmp.invoke(&["check", "out.pshd", "--wgsl"], false);
+    tmp.invoke(
+        &[
+            "compile", "fragment", "shade", "in.slang", "out.pshd", "--wgsl", "--wgsl",
+        ],
+        false,
+    );
+}
+
+#[test]
+#[ignore = "requires slangc, spirv-val and spirv-cross"]
 fn indexed_compute_round_trips_and_rejects_padded_records() {
     let tmp = Temp::new("indexed");
     tmp.fixture("indexed_compute");

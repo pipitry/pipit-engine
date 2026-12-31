@@ -57,6 +57,69 @@ fn contract_accepts_only_the_local_feature_free_reader() {
 }
 
 #[test]
+fn offline_capabilities_have_one_exact_owner() {
+    let graph = workspace_graph();
+    let tool = &graph[shader::COMPILER];
+    for d in tool.dependencies.iter().filter(|d| d.name != "serde_json") {
+        assert!(edge(tool, d));
+        for p in graph.values().filter(|p| p.name != tool.name) {
+            let allowed = if extensions::candidate(&p.name) {
+                extensions::edge(p, d)
+            } else {
+                edge(p, d)
+            };
+            assert!(!allowed, "{} -> {}", p.name, d.name);
+        }
+        for bad in [
+            Dep {
+                target: Some("cfg(any())".into()),
+                ..d.clone()
+            },
+            Dep {
+                rename: Some("hidden".into()),
+                ..d.clone()
+            },
+            Dep {
+                kind: Some("dev".into()),
+                ..d.clone()
+            },
+            Dep {
+                kind: Some("build".into()),
+                ..d.clone()
+            },
+            Dep {
+                optional: true,
+                ..d.clone()
+            },
+            Dep {
+                features: vec!["wgsl-out".into()],
+                ..d.clone()
+            },
+            Dep {
+                uses_default_features: true,
+                ..d.clone()
+            },
+        ] {
+            assert!(!edge(tool, &bad));
+        }
+    }
+    for feature in ["portable", "encode"] {
+        let mut owner = graph["pipit-sdl"].clone();
+        let mut reader = owner
+            .dependencies
+            .iter()
+            .find(|d| d.name == "pipit-pshd")
+            .unwrap()
+            .clone();
+        reader.rename = Some("alias".into());
+        owner
+            .features
+            .insert("hidden".into(), vec![format!("alias?/{feature}")]);
+        assert!(!edge(&owner, &reader));
+    }
+}
+
+#[test]
 fn extension_is_not_a_core_dev_escape() {
     let graph = workspace_graph();
     for owner in graph

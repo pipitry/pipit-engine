@@ -194,7 +194,10 @@ impl Dep {
 fn common_edge(p: &Package, d: &Dep) -> bool {
     !extensions::host_token(&d.name)
         && !extensions::host_token(d.alias())
-        && !banned(&d.name)
+        && (!banned(&d.name) || shader::edge(p, d))
+        && (d.name != "pipit-pshd"
+            || !(d.enables(p, "encode") || d.enables(p, "portable"))
+            || shader::edge(p, d))
         && !d.forwarded(p).any(|(_, f)| banned(f))
 }
 
@@ -232,7 +235,7 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         "pipit-2d" if listed("pipit-pshd pipit-gpu", n) => return false,
         "pipit-pshd" => return false,
         "pipit-gpu" => return n == "pipit-pshd" && transition::contract_edge(p, d),
-        "pipit-shaderc" => return d.kind.is_none() && listed("pipit-pshd serde_json", n),
+        "pipit-shaderc" => return shader::edge(p, d) || d.kind.is_none() && n == "serde_json",
         "pipit-sdl" => {
             return match n {
                 "pipit-gpu" => transition::contract_edge(p, d),
@@ -442,17 +445,27 @@ pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
     tables_with(path, t, banned)
 }
 pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Result<()> {
+    let mut readers = BTreeSet::from(["pipit-pshd"]);
+    shader::reader_aliases(t, &mut readers);
     if let Some(features) = t.get("features").and_then(toml::Value::as_table) {
         for entry in features
             .values()
             .filter_map(toml::Value::as_array)
             .flatten()
         {
-            if let Some((_, flag)) = entry.as_str().and_then(|s| s.split_once('/')) {
-                ensure!(!banned(flag), "{path}: forbidden forwarded feature {flag}");
+            if let Some((dep, flag)) = entry.as_str().and_then(|s| s.split_once('/')) {
+                ensure!(
+                    !banned(flag)
+                        && !(readers.contains(dep.trim_end_matches('?'))
+                            && matches!(flag, "encode" | "portable")),
+                    "{path}: forbidden forwarded feature {flag}"
+                );
             }
         }
     }
+    tables(path, t, banned, "package")
+}
+fn tables(path: &str, t: &toml::Value, banned: fn(&str) -> bool, table: &str) -> Result<()> {
     for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(deps) = t.get(key).and_then(toml::Value::as_table) {
             for (alias, spec) in deps {
@@ -460,11 +473,19 @@ pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Res
                     .get("package")
                     .and_then(toml::Value::as_str)
                     .unwrap_or(alias);
-                ensure!(!banned(name), "{path}: forbidden {name}");
+                if name == alias && shader::declaration(path, table, key, name, spec) {
+                    continue;
+                }
+                ensure!(
+                    !banned(name) && !shader::restricted(name) && name != "pipit-shaderc",
+                    "{path}: forbidden {name}"
+                );
                 if let Some(flags) = spec.get("features").and_then(toml::Value::as_array) {
                     for flag in flags.iter().filter_map(toml::Value::as_str) {
                         ensure!(
-                            !banned(flag) && !(name == "wgpu" && flag == "gles"),
+                            !banned(flag)
+                                && !(name == "wgpu" && flag == "gles")
+                                && !(name == "pipit-pshd" && matches!(flag, "encode" | "portable")),
                             "{path}: forbidden feature {flag}"
                         );
                     }
@@ -473,11 +494,11 @@ pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Res
         }
     }
     if let Some(ws) = t.get("workspace") {
-        tables_with(path, ws, banned)?;
+        tables(path, ws, banned, "workspace")?;
     }
     if let Some(targets) = t.get("target").and_then(toml::Value::as_table) {
         for cfg in targets.values() {
-            tables_with(path, cfg, banned)?;
+            tables(path, cfg, banned, "target")?;
         }
     }
     Ok(())

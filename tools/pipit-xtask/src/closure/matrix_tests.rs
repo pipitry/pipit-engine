@@ -102,14 +102,13 @@ fn platform_models_and_bridges_have_exact_closures() {
                 _ => "",
             };
             let shader = match (name, flag) {
-                ("pipit-shaderc", _) => "encode",
                 ("pipit-pshd", "all") => "encode,default,portable",
                 ("pipit-pshd", _) => flag,
                 _ => "",
             };
             let mut good = format!("pipit-pshd v0|{shader}");
             if name == "pipit-shaderc" {
-                good += "\npipit-shaderc v0|\nserde_json v0|std\nserde_core v0|";
+                good = tree(Path::new("../.."), name, flag, "all").unwrap();
             } else if name == "pipit-gpu" {
                 good += if flag.is_empty() {
                     "\npipit-gpu v0|"

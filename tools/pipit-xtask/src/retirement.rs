@@ -4,6 +4,8 @@ use toml::Value;
 
 pub fn retired(name: &str) -> bool {
     re!(include_str!("retired.regex").trim()).is_match(name)
+        || re!(r"^(naga|spirv)($|[-_])").is_match(name)
+        || shader::restricted(name)
 }
 fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
     let doc: Value = toml::from_str(files.get(path).with_context(|| format!("missing {path}"))?)
@@ -42,9 +44,12 @@ fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
                 "{path}: invalid graphics contract lock edges"
             );
         }
-        ensure!(!denied(name), "{path}: retired package {name}");
+        ensure!(
+            !denied(name) || shader::restricted(name),
+            "{path}: retired package {name}"
+        );
     }
-    Ok(())
+    shader::lock(entries)
 }
 pub fn obsolete(owner: &str, flag: &str) -> bool {
     matches!(

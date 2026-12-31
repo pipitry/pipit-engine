@@ -74,6 +74,28 @@ fn check(g: &Graph, files: &Files) -> Result<()> {
 }
 
 #[test]
+fn projection_rejects_dormant_capabilities_and_incoming_compiler_edges() {
+    let (mut g, _) = fixture();
+    let compiler = shader::COMPILER;
+    g.insert(compiler.into(), workspace_graph()[compiler].clone());
+    order(&g, &Members::new()).unwrap();
+    for name in ["naga", "pipit-pshd"] {
+        let mut bad = g.clone();
+        let mut dep = g[compiler]
+            .dependencies
+            .iter()
+            .find(|d| d.name == name)
+            .unwrap()
+            .clone();
+        dep.target = Some("cfg(any())".into());
+        bad.get_mut("pipit-core").unwrap().dependencies.push(dep);
+        assert!(order(&bad, &Members::new()).is_err());
+    }
+    link(&mut g, "pipit-core", compiler, None, None);
+    assert!(order(&g, &Members::new()).is_err());
+}
+
+#[test]
 fn exact_declarations_across_all_tables_and_aliases() {
     for kind in [None, Some("build"), Some("dev")] {
         let (mut graph, files) = fixture();

@@ -62,7 +62,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
         "pipit-pshd" => standalone::exact(
             enabled,
             match (name, flags) {
-                ("pipit-shaderc", _) => "encode",
+                ("pipit-shaderc", _) => "encode,portable",
                 ("pipit-pshd", "all") => "default,encode,portable",
                 ("pipit-pshd", _) => flags,
                 _ => "",
@@ -83,7 +83,15 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
         "pipit-window" => dep == name && !has("bevy-compat") && !has("window-host"),
         _ => {
             name == "pipit-shaderc"
-                && (dep == name || listed(SERDE, dep) || listed("serde_json itoa memchr zmij", dep))
+                && (dep == name
+                    || listed(SERDE, dep)
+                    || shader::restricted(dep)
+                    || listed(
+                        "serde_json itoa memchr zmij arrayvec autocfg bitflags bytemuck bytemuck_derive \
+                     cfg-if equivalent foldhash hashbrown indexmap libm log num-traits once_cell \
+                     thiserror thiserror-impl zerocopy zerocopy-derive",
+                        dep,
+                    ))
         }
     };
     Some(!allowed)
@@ -95,6 +103,12 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
             packages.contains("pipit-pshd"),
             "{name}: missing shader format"
         );
+        if name == shader::COMPILER {
+            ensure!(
+                shader::required(packages),
+                "missing offline compiler dependencies"
+            );
+        }
         if matches!(name, "pipit-window" | "pipit-sdl") {
             ensure!(
                 packages.contains("pipit-gpu"),

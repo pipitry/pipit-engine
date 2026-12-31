@@ -22,6 +22,10 @@ requires `dxc` and `dxv`. An unavailable requested target fails the build rather
 than silently disappearing. `check` regenerates targets from the embedded SPIR-V
 and compares the entire package, so compiler versions matter.
 
+Run `just shader-matrix` for the 32 Engine entries, or pass a read-only
+checkout as `just shader-matrix /path/to/pipit-spine` for all 38. The matrix
+builds with `--msl --wgsl`, runs `check` per entry, and removes temporary packages.
+
 ## Bind against the host, not the file
 
 Declare the layout independently. Map device format flags to a preference list,

@@ -5,7 +5,7 @@ Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文
 `pipit-shaderc` compiles a single Slang entry point into a portable `.pshd` shader package offline.
 
 - Validate SPIR-V and reflect the actual resource bindings and workgroup size.
-- Add Metal source or validated DXIL to the same package.
+- Add WGSL, Metal source or validated DXIL to the same package.
 - Rebuild a package from its SPIR-V and compare the result byte for byte.
 
 ## Install the CLI
@@ -39,7 +39,10 @@ pipit-shaderc check triangle.pshd
 `compile` takes a stage (`vertex`, `fragment` or `compute`), entry name, source path and output path. The output directory must exist. SPIR-V is always included.
 
 - `--msl` adds source, not a compiled Metal library. Add `--validate-metal` to `compile` or `check` to exercise the macOS Metal compiler.
+- `--wgsl` adds a `PIPSHD02` payload. The compiler splits sampled pairs in a private copy, validates it for Vulkan 1.1, then uses Naga to emit, reparse and verify the WGSL interface. `check` detects the payload automatically. Without this flag the writer still produces `PIPSHD01`.
 - `--dxil` requires `dxc` and `dxv`. Keep the same tool versions when running `check`.
+
+In the source checkout, `just shader-matrix` compiles and checks every Engine entry with both `--msl` and `--wgsl`.
 
 Only process trusted inputs. See [shader formats and binding rules](https://github.com/pipitry/pipit-engine/blob/main/docs/shaders.md).
 

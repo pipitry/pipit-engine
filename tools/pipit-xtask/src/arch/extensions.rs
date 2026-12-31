@@ -243,6 +243,7 @@ fn diagnostic(fault: Fault, names: &[&str]) -> anyhow::Error {
         Fault::CoreBoundary(a, b) => anyhow::anyhow!("core boundary: {}", pair(a, b)),
         Fault::FacadeBoundary(a, b) => anyhow::anyhow!("facade boundary: {}", pair(a, b)),
         Fault::GraphicsBoundary(a, b) => anyhow::anyhow!("graphics boundary: {}", pair(a, b)),
+        Fault::OfflineBoundary(i) => anyhow::anyhow!("offline shader boundary: {}", names[i]),
         Fault::HostBoundary(a, b) => anyhow::anyhow!("host dependency: {}", pair(a, b)),
         Fault::Pending(a, b) => anyhow::anyhow!("ready depends on blocked package: {}", pair(a, b)),
         Fault::Undeclared(a, b) => anyhow::anyhow!("missing requires_extensions: {}", pair(a, b)),
@@ -250,6 +251,31 @@ fn diagnostic(fault: Fault, names: &[&str]) -> anyhow::Error {
         Fault::Cycle(i) => anyhow::anyhow!("dependency cycle blocks {}", names[i]),
         Fault::InvalidIndex => anyhow::anyhow!("invalid package index"),
     }
+}
+
+fn offline(g: &Graph, names: &[&str], nodes: &[Node]) -> Result<()> {
+    let mut naga = 0;
+    let mut encode = 0;
+    let mut portable = 0;
+    for (i, &name) in names.iter().enumerate() {
+        let p = &g[name];
+        for d in &p.dependencies {
+            if d.name == "naga" {
+                naga |= 1 << i;
+            }
+            if d.name == "pipit-pshd" {
+                if d.enables(p, "encode") {
+                    encode |= 1 << i;
+                }
+                if d.enables(p, "portable") {
+                    portable |= 1 << i;
+                }
+            }
+        }
+    }
+    let compiler = names.iter().position(|&name| name == shader::COMPILER);
+    arch_contract::offline(nodes, compiler, naga, encode, portable)
+        .map_err(|e| diagnostic(e, names))
 }
 
 fn order<'a>(g: &'a Graph, members: &Members<'a>) -> Result<Vec<&'a str>> {
@@ -322,6 +348,7 @@ fn order<'a>(g: &'a Graph, members: &Members<'a>) -> Result<Vec<&'a str>> {
         }
         nodes.push(node);
     }
+    offline(g, &names, &nodes)?;
     let sorted = validate::<LIMIT>(&nodes).map_err(|e| diagnostic(e, &names))?;
     use arch_contract::GraphicsRole;
     let roles: Vec<_> = names
