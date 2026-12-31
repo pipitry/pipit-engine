@@ -7,7 +7,13 @@ mod abi;
 ))]
 mod clipboard;
 #[cfg(feature = "window")]
+mod handles;
+#[cfg(feature = "window")]
 mod native;
+#[cfg(feature = "window")]
+mod surface;
+#[cfg(feature = "window")]
+pub use surface::{NativeSurface, WindowHost};
 #[cfg(test)]
 mod tests;
 

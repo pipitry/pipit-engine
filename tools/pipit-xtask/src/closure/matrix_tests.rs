@@ -93,7 +93,10 @@ fn platform_models_and_bridges_have_exact_closures() {
         ("pipit-wgpu", "default all"),
         ("pipit-pshd", "default encode portable all"),
         ("pipit-shaderc", "default all"),
-        ("pipit-sdl", "default gpu audio window full all"),
+        (
+            "pipit-sdl",
+            "default gpu audio window window,audio full all",
+        ),
         ("pipit-window", "default sdl default,sdl"),
     ] {
         for flag in std::iter::once("").chain(flags.split_whitespace()) {
@@ -101,7 +104,7 @@ fn platform_models_and_bridges_have_exact_closures() {
             let subsystem = match (name, flag) {
                 ("pipit-window", "sdl" | "default,sdl") => "window",
                 ("pipit-sdl", "all" | "full") => "audio,window,full,gpu",
-                ("pipit-sdl", "gpu" | "audio" | "window") => flag,
+                ("pipit-sdl", "gpu" | "audio" | "window" | "window,audio") => flag,
                 _ => "",
             };
             let shader = match (name, flag) {
@@ -137,6 +140,9 @@ fn platform_models_and_bridges_have_exact_closures() {
             if name == "pipit-gpu" {
                 bad.push("pipit-sdl pipit-window pipit-shaderc helper");
             }
+            if wants(subsystem, "window") {
+                good += "\nraw-window-handle v0.6.2|";
+            }
             if subsystem.is_empty() {
                 bad.push("cc find-msvc-tools shlex");
             } else {
@@ -149,8 +155,25 @@ fn platform_models_and_bridges_have_exact_closures() {
 }
 
 #[test]
+fn handles_follow_window_not_audio_or_gpu() {
+    for flags in ["", "gpu", "audio", "window", "window,audio"] {
+        let rows = tree(Path::new("../.."), "pipit-sdl", flags, "all").unwrap();
+        let check = |s: &str| validate("pipit-sdl", flags, "all", s);
+        check(&rows).unwrap();
+        if wants(flags, "window") {
+            assert!(check(&rows.replace("raw-window-handle", "other")).is_err());
+        } else {
+            assert!(check(&format!("{rows}\nraw-window-handle v0.6.2|")).is_err());
+        }
+        if flags != "gpu" {
+            assert!(check(&format!("{rows}\npipit-sdl v0|{flags},gpu")).is_err());
+        }
+    }
+}
+
+#[test]
 fn wrong_subsystem_or_runtime_encoder_is_rejected_at_its_row() {
-    let base = "pipit-window v0|sdl\npipit-sdl v0|window\npipit-pshd v0|\npipit-gpu v0|\ncc v1|";
+    let base = "pipit-window v0|sdl\npipit-sdl v0|window\nraw-window-handle v0.6.2|\npipit-pshd v0|\npipit-gpu v0|\ncc v1|";
     let check = |tree: &str| validate("pipit-window", "sdl", "all", tree);
     assert!(check(base).is_ok());
     for row in [

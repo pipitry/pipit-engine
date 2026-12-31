@@ -12,7 +12,7 @@ pub const CASES: &[(&str, &[&str])] = &[
 
 const BASE: &str = "pipit-core pipit-headless pipit-ecs pipit-sdl pipit-gpu pipit-pshd";
 const POD: &str = "bytemuck bytemuck_derive proc-macro2 quote syn unicode-ident";
-const BUILD: &str = "cc find-msvc-tools shlex";
+const BUILD: &str = "cc find-msvc-tools shlex raw-window-handle";
 
 fn devices(flags: &str) -> bool {
     wants(flags, "native") || wants(flags, "sdl")
@@ -70,7 +70,7 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
         _ => return Ok(()),
     }
     if sdl {
-        required.push("cc");
+        required.push("cc raw-window-handle");
     }
     for dep in required.into_iter().flat_map(str::split_ascii_whitespace) {
         ensure!(packages.contains(dep), "{name}: missing {dep}");

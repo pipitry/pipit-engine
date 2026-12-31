@@ -47,6 +47,9 @@ fn validate(flags: &str, rows: &str) -> Result<()> {
         "pipit-gpu",
         "pipit-2d",
     ]);
+    if native {
+        expected.insert(graphics::RWH);
+    }
     for name in ["pipit-window", "pipit-flow", "pipit-playback", "pipit-full"] {
         if core || selected(&name[6..]) {
             expected.insert(name);
@@ -65,6 +68,9 @@ fn validate(flags: &str, rows: &str) -> Result<()> {
         expected.insert("pipit-quickjs");
     }
     let packages = audit("pipit-engine", "all", rows, |dep, enabled| {
+        if dep == graphics::RWH {
+            return !native;
+        }
         if !dep.starts_with("pipit-") {
             return listed("quickjs-oxide basis-universal rusqlite", dep);
         }

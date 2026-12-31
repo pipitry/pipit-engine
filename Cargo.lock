@@ -1204,6 +1204,7 @@ dependencies = [
  "cc",
  "pipit-gpu",
  "pipit-pshd",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -1249,6 +1250,7 @@ dependencies = [
  "pipit-gpu",
  "pipit-pshd",
  "pollster",
+ "raw-window-handle",
  "wgpu",
 ]
 

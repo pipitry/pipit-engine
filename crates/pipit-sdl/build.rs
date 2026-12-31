@@ -58,6 +58,10 @@ fn main() {
         #[cfg(feature = "window")]
         {
             source("src/window/bridge.c");
+            source("src/window/handles.c");
+            if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+                println!("cargo::rustc-link-lib=android");
+            }
             source("src/platform/bridge.c");
         }
         #[cfg(feature = "audio")]

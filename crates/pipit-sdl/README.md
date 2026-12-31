@@ -22,7 +22,7 @@ pipit-sdl = "0.1"
 | `default` | `[]` — data models and CPU mixing; no SDL3 link. |
 | `gpu` | SDL3 GPU graphics, compute and readback. |
 | `audio` | SDL3 playback streams. |
-| `window` | Native windows, event polling and platform integration. |
+| `window` | Native windows, event polling and scoped raw-window-handle 0.6 views (no SDL GPU). |
 | `full` | `gpu`, `audio` and `window` together. |
 
 ## Graphics contracts
@@ -31,6 +31,13 @@ The [shared GPU contracts](https://docs.rs/pipit-gpu) remain available through
 this crate's original paths. With `gpu`, `GraphicsDevice` implements `GpuDevice`;
 adding `window` also enables `PresentDevice` for a claimed window. The original
 branded SDL resource and render pass methods remain available on `Frame`.
+
+With just `window`, call `Window::native_surface` on the main thread. The lease
+exclusively borrows the window. Its `host()` proxy also supports polling, resize
+and IME during a shared renderer loan. Use `drawable_size()` for physical pixels;
+zero means suspended or hidden. On Android, discard the rendering target and
+renew the lease on native window replacement. The lease retains the old window
+allocation, not a guarantee that the old surface can still present.
 
 ## Mix into memory without a device
 

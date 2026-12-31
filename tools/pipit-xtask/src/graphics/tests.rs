@@ -11,6 +11,9 @@ fn lock_ownership_and_orphans() {
     lock(&entries).unwrap();
     for name in ["pipit-sdl", "pipit-engine", "pipit-ui", "serde_json"] {
         for dep in ["wgpu", "pollster", "raw-window-handle", "naga", "wgpu-core"] {
+            if name == "pipit-sdl" && dep == RWH {
+                continue;
+            }
             let mut bad = entries.clone();
             bad.iter_mut()
                 .find(|p| p["name"].as_str() == Some(name))
@@ -78,6 +81,7 @@ fn precise_manifest_authority() {
 #[test]
 fn wgsl_paths_are_exact() {
     assert!(wgsl("crates/pipit-wgpu/src/shaders/mipmap.wgsl"));
+    assert!(wgsl("crates/pipit-wgpu/src/shaders/blit.wgsl"));
     for path in [
         "test.wgsl",
         "crates/pipit-wgpu/src/shaders/Mipmap.wgsl",

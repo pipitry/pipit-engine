@@ -120,6 +120,39 @@ fn offline_capabilities_have_one_exact_owner() {
 }
 
 #[test]
+fn handles_are_exclusive_to_window_and_the_alternate_backend() {
+    let g = workspace_graph();
+    let sdl = &g["pipit-sdl"];
+    let dep = sdl
+        .dependencies
+        .iter()
+        .find(|d| d.name == graphics::RWH)
+        .unwrap();
+    let required = Dep {
+        optional: false,
+        ..dep.clone()
+    };
+    for p in g.values() {
+        assert_eq!(edge(p, dep), p.name == "pipit-sdl", "{}", p.name);
+        assert_eq!(edge(p, &required), p.name == "pipit-wgpu", "{}", p.name);
+    }
+    for gate in ["audio", "default", "gpu", "full", "hidden"] {
+        let mut p = sdl.clone();
+        p.features
+            .entry(gate.into())
+            .or_default()
+            .push("dep:raw-window-handle".into());
+        assert!(!edge(&p, dep));
+    }
+    let path = "crates/pipit-sdl/Cargo.toml";
+    let manifest = fs::read_to_string(Path::new("../..").join(path)).unwrap();
+    for gate in ["window", "audio"] {
+        let bad = manifest.replace(&format!("{gate} = ["), &format!("{gate} = [\"gpu\", "));
+        assert!(check_tables(path, &toml::from_str(&bad).unwrap()).is_err());
+    }
+}
+
+#[test]
 fn extension_is_not_a_core_dev_escape() {
     let graph = workspace_graph();
     for owner in graph

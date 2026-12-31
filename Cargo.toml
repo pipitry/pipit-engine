@@ -32,6 +32,7 @@ members = [
 version = "0.1.0"
 
 [workspace.dependencies]
+raw-window-handle = { version = "0.6.2", default-features = false }
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulkan", "metal", "dx12", "wgsl", "naga-ir"] }
 pollster = { version = "1.0.3", default-features = false }
 pipit-wgpu = { path = "crates/pipit-wgpu", version = "0.1.0" }

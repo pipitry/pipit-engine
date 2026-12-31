@@ -58,6 +58,8 @@ pub struct Window {
     raw: NonNull<c_void>,
     id: u32,
     ime: bool,
+    pub(super) background: bool,
+    pub(super) epoch: u64,
     title: String,
     _video: Subsystem,
     _lease: Lease,
@@ -141,6 +143,8 @@ impl Window {
             raw,
             id,
             ime: false,
+            background: false,
+            epoch: 0,
             title: title.to_owned(),
             _video: video,
             _lease: lease,
@@ -156,7 +160,6 @@ impl Window {
         Ok(window)
     }
 
-    #[cfg(feature = "gpu")]
     pub(crate) fn raw(&self) -> *mut c_void {
         self.raw.as_ptr()
     }
@@ -313,6 +316,9 @@ impl Window {
             if let Some(event) = unsafe { self.decode(&raw)? }
                 && !event.synthetic_mouse()
             {
+                if let Event::Background(active) = event {
+                    self.background = active;
+                }
                 if restore_cursor(&event) && !self.cursor_visible() {
                     self.set_cursor_visible(true)?;
                 }

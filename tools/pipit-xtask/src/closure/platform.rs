@@ -9,7 +9,16 @@ pub const CASES: &[(&str, &[&str])] = &[
     ("pipit-shaderc", &["", "default", "all"]),
     (
         "pipit-sdl",
-        &["", "default", "gpu", "audio", "window", "full", "all"],
+        &[
+            "",
+            "default",
+            "gpu",
+            "audio",
+            "window",
+            "window,audio",
+            "full",
+            "all",
+        ],
     ),
     ("pipit-window", &["", "default", "sdl", "default,sdl"]),
 ];
@@ -36,6 +45,7 @@ fn subsystems(name: &str, flags: &str) -> Option<&'static str> {
         "pipit-sdl" => Some(match flags {
             "gpu" => "gpu",
             "window" => "window",
+            "window,audio" => "window audio",
             "audio" => "audio",
             "full" | "all" => "gpu audio window full",
             _ => "",
@@ -80,6 +90,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
                     },
                 )
         }
+        graphics::RWH => listed(native, "window"),
         "cc" | "find-msvc-tools" | "shlex" => !native.is_empty(),
         "pipit-window" => dep == name && !has("bevy-compat") && !has("window-host"),
         _ => {
@@ -101,9 +112,16 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
 pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Result<()> {
     if name == "pipit-wgpu" {
         ensure!(
-            ["pipit-gpu", "pipit-pshd", "naga", "wgpu", "pollster"]
-                .iter()
-                .all(|n| packages.contains(n)),
+            [
+                graphics::RWH,
+                "pipit-gpu",
+                "pipit-pshd",
+                "naga",
+                "wgpu",
+                "pollster"
+            ]
+            .iter()
+            .all(|n| packages.contains(n)),
             "missing wgpu closure"
         );
     }
@@ -125,6 +143,10 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
             );
             ensure!(packages.contains("pipit-sdl"), "{name}: missing SDL model");
         }
+        ensure!(
+            packages.contains(graphics::RWH) == listed(native, "window"),
+            "{name}: incorrect window handles"
+        );
         if !native.is_empty() {
             ensure!(
                 packages.contains("cc"),

@@ -5,6 +5,8 @@ use crate::{
 };
 use serde::Deserialize;
 use toml::Value;
+pub const RWH: &str = "raw-window-handle";
+const SDL: &str = "crates/pipit-sdl/Cargo.toml";
 const OWNER: &str = "pipit-wgpu";
 const PATH: &str = "crates/pipit-wgpu/Cargo.toml";
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
@@ -42,12 +44,47 @@ fn flags(name: &str) -> &'static [&'static str] {
         _ => &[],
     }
 }
+pub fn sdl_features(t: &Value) -> Result<()> {
+    let features = t
+        .get("features")
+        .and_then(Value::as_table)
+        .context("missing SDL features")?;
+    let expected: [(&str, &[&str]); 5] = [
+        ("default", &[]),
+        ("window", &["dep:cc", "dep:raw-window-handle"]),
+        ("gpu", &["dep:cc"]),
+        ("audio", &["dep:cc"]),
+        ("full", &["gpu", "audio", "window"]),
+    ];
+    ensure!(features.len() == expected.len(), "unexpected SDL feature");
+    for (gate, flags) in expected {
+        let entries = features
+            .get(gate)
+            .and_then(Value::as_array)
+            .context("missing SDL gate")?;
+        ensure!(
+            entries.len() == flags.len()
+                && flags
+                    .iter()
+                    .all(|f| entries.iter().any(|v| v.as_str() == Some(f))),
+            "invalid SDL gate {gate}"
+        );
+    }
+    ensure!(
+        t.get("dependencies").and_then(|d| d.get(RWH)).is_some(),
+        "missing SDL window handles"
+    );
+    Ok(())
+}
+
 pub fn edge(p: &Package, d: &Dep) -> bool {
-    if p.name != OWNER
+    let sdl = p.name == "pipit-sdl" && d.name == RWH;
+    if !sdl && p.name != OWNER
         || d.kind.is_some()
         || d.target.is_some()
         || d.rename.is_some()
-        || d.optional
+        || d.optional != sdl
+        || sdl && !d.isolated_under(p, "window", Some("full"))
         || d.uses_default_features
         || d.forwarded(p).next().is_some()
     {
@@ -55,6 +92,7 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
     }
     let valid = match d.name.as_str() {
         "wgpu" => d.req == "=31.0.1",
+        RWH => d.req == "^0.6.2",
         "pollster" => d.req == "^1.0.3",
         "naga" => d.req == "=31.0.1",
         "pipit-gpu" | "pipit-pshd" => d.path.is_some() && d.source.is_none(),
@@ -93,6 +131,11 @@ pub fn declaration(path: &str, table: &str, key: &str, name: &str, spec: &Value)
                     && spec["default-features"].as_bool() == Some(false)
                     && array(spec, WGPU)
             }
+            RWH => {
+                fields.len() == 2
+                    && spec.get("version").and_then(Value::as_str) == Some("0.6.2")
+                    && spec.get("default-features").and_then(Value::as_bool) == Some(false)
+            }
             "pollster" => {
                 fields.len() == 2
                     && spec["version"].as_str() == Some("1.0.3")
@@ -100,6 +143,13 @@ pub fn declaration(path: &str, table: &str, key: &str, name: &str, spec: &Value)
             }
             _ => false,
         };
+    }
+    if path == SDL && name == RWH {
+        return table == "package"
+            && fields.len() == 2
+            && ["workspace", "optional"]
+                .iter()
+                .all(|field| spec.get(*field).and_then(Value::as_bool) == Some(true));
     }
     if path != PATH
         || table != "package"
@@ -110,7 +160,7 @@ pub fn declaration(path: &str, table: &str, key: &str, name: &str, spec: &Value)
     let flags = flags(name);
     matches!(
         name,
-        "wgpu" | "pollster" | "naga" | "pipit-pshd" | "pipit-gpu"
+        RWH | "wgpu" | "pollster" | "naga" | "pipit-pshd" | "pipit-gpu"
     ) && if flags.is_empty() || name == "wgpu" {
         fields.len() == 1
     } else {
@@ -230,6 +280,18 @@ pub fn row(root: &str, name: &str, version: Option<&str>, features: &str) -> Opt
             }) || name == OWNER
                 && version == Some("0.1.0")
                 && closure::standalone::exact(features, "default"),
+        );
+    }
+    if name == RWH {
+        // Only these roots can reach SDL/window. The per-root validator
+        // checks the selected subsystem and requires both rows together.
+        return Some(
+            pin.is_some()
+                && closure::standalone::exact(features, "")
+                && arch::listed(
+                    "pipit-sdl pipit-window pipit-2d pipit-full pipit-engine",
+                    root,
+                ),
         );
     }
     if pin.is_some() && !shader::restricted(name) && !matches!(name, "hashbrown" | "foldhash") {

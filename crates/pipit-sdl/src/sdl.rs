@@ -45,7 +45,7 @@ fn permits_start(users: [usize; 2], main: bool, android_without_events: bool) ->
     main || (users == [0, 0] && android_without_events)
 }
 
-fn on_main_thread() -> bool {
+pub(crate) fn on_main_thread() -> bool {
     // SDL 3.4.22 returns true on *any* thread before it has recorded an ID.
     #[cfg(target_vendor = "apple")]
     // SAFETY: Darwin's predicate takes no arguments and is thread-safe.

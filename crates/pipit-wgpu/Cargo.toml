@@ -23,6 +23,7 @@ workspace = true
 default = []
 
 [dependencies]
+raw-window-handle = { workspace = true }
 pipit-gpu.workspace = true
 pipit-pshd = { workspace = true, features = ["portable"] }
 wgpu.workspace = true

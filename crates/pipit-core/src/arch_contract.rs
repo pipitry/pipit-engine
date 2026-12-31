@@ -32,6 +32,7 @@ pub enum Fault {
     CoreBoundary(usize, usize),
     GraphicsBoundary(usize, usize),
     OfflineBoundary(usize),
+    HandleBoundary(usize),
     HostBoundary(usize, usize),
     FacadeBoundary(usize, usize),
     Pending(usize, usize),
@@ -118,6 +119,43 @@ pub enum GraphicsRole {
     Sdl,
     Alternate,
     Other,
+}
+
+/// Projection of a direct raw-window-handle edge. The auditor separately
+/// checks dependency identity, gate contents and the resolved feature sets.
+pub fn handles(
+    i: usize,
+    role: GraphicsRole,
+    optional: bool,
+    window_only: bool,
+) -> Result<(), Fault> {
+    match role {
+        GraphicsRole::Sdl if optional && window_only => Ok(()),
+        GraphicsRole::Alternate if !optional && !window_only => Ok(()),
+        _ => Err(Fault::HandleBoundary(i)),
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn proof_handle_owners_and_gates() {
+    use GraphicsRole::*;
+    let optional = kani::any();
+    let gated = kani::any();
+    let role = match kani::any::<u8>() {
+        0 => Contract,
+        1 => Shader,
+        2 => Sdl,
+        3 => Alternate,
+        _ => Other,
+    };
+    let accepted = handles(0, role, optional, gated).is_ok();
+    kani::cover!(accepted && role == Sdl);
+    kani::cover!(accepted && role == Alternate);
+    assert!(
+        accepted
+            == ((role == Sdl && optional && gated) || (role == Alternate && !optional && !gated))
+    );
 }
 
 /// Compute the transitive closure by admitting one intermediate at a time.

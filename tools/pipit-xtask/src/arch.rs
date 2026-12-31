@@ -241,6 +241,7 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         "pipit-shaderc" => return shader::edge(p, d) || d.kind.is_none() && n == "serde_json",
         "pipit-sdl" => {
             return match n {
+                graphics::RWH => graphics::edge(p, d),
                 "pipit-gpu" => transition::contract_edge(p, d),
                 "pipit-pshd" => {
                     d.kind.is_none()
@@ -435,14 +436,21 @@ pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
             .and_then(toml::Value::as_table)
             .context("missing wgpu dependencies")?;
         ensure!(
-            deps.len() == 5
-                && ["wgpu", "pollster", "naga", "pipit-gpu", "pipit-pshd"]
-                    .iter()
-                    .all(|name| deps.contains_key(*name))
+            deps.len() == 6
+                && [
+                    graphics::RWH,
+                    "wgpu",
+                    "pollster",
+                    "naga",
+                    "pipit-gpu",
+                    "pipit-pshd"
+                ]
+                .iter()
+                .all(|name| deps.contains_key(*name))
                 && ["target", "dev-dependencies", "build-dependencies"]
                     .iter()
                     .all(|key| t.get(key).is_none()),
-            "wgpu requires exactly its five owned normal dependencies"
+            "wgpu requires exactly its six owned normal dependencies"
         );
     }
     if path == "crates/pipit-gpu/Cargo.toml" {
@@ -466,6 +474,9 @@ pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
     tables_with(path, t, banned)
 }
 pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Result<()> {
+    if path == "crates/pipit-sdl/Cargo.toml" {
+        graphics::sdl_features(t)?;
+    }
     let mut readers = BTreeSet::from(["pipit-pshd"]);
     shader::reader_aliases(t, &mut readers);
     if let Some(features) = t.get("features").and_then(toml::Value::as_table) {

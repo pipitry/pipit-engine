@@ -243,6 +243,7 @@ fn diagnostic(fault: Fault, names: &[&str]) -> anyhow::Error {
         Fault::CoreBoundary(a, b) => anyhow::anyhow!("core boundary: {}", pair(a, b)),
         Fault::FacadeBoundary(a, b) => anyhow::anyhow!("facade boundary: {}", pair(a, b)),
         Fault::GraphicsBoundary(a, b) => anyhow::anyhow!("graphics boundary: {}", pair(a, b)),
+        Fault::HandleBoundary(i) => anyhow::anyhow!("native handle boundary: {}", names[i]),
         Fault::OfflineBoundary(i) => anyhow::anyhow!("offline shader boundary: {}", names[i]),
         Fault::HostBoundary(a, b) => anyhow::anyhow!("host dependency: {}", pair(a, b)),
         Fault::Pending(a, b) => anyhow::anyhow!("ready depends on blocked package: {}", pair(a, b)),
@@ -363,6 +364,18 @@ fn order<'a>(g: &'a Graph, members: &Members<'a>) -> Result<Vec<&'a str>> {
         })
         .collect();
     arch_contract::graphics(&nodes, &roles).map_err(|e| diagnostic(e, &names))?;
+    for (i, name) in names.iter().enumerate() {
+        let p = &g[*name];
+        for d in p.dependencies.iter().filter(|d| d.name == graphics::RWH) {
+            arch_contract::handles(
+                i,
+                roles[i],
+                d.optional,
+                d.isolated_under(p, "window", Some("full")),
+            )
+            .map_err(|e| diagnostic(e, &names))?;
+        }
+    }
     // The quotient must be acyclic even when different helpers own the two
     // directions and there is no package-level cycle. Declarations are exact.
     let mut families = nodes.clone();

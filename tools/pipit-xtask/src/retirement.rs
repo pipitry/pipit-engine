@@ -171,6 +171,8 @@ mod tests {
                 "parley",
                 "wayland-client",
                 "naga_oil",
+                "raw-window-handle",
+                "raw_window_handle",
                 "symphonia-core",
                 "ash",
                 "vello",
