@@ -1,0 +1,262 @@
+use super::*;
+use binding::Arena;
+use std::{marker::PhantomData, sync::atomic::Ordering};
+
+#[derive(Default)]
+pub(crate) struct Flight {
+    pub arena: Arena,
+    pub staging: Vec<w::Buffer>,
+    pub serial: u64,
+    pub index: Option<w::SubmissionIndex>,
+}
+impl Flight {
+    pub fn retire(&mut self, done: u64, stats: &mut GraphicsStats) {
+        if self.serial != 0 && self.serial <= done {
+            stats.released_transient_sets += self.staging.len() as u64;
+            self.staging.clear();
+            self.index = None;
+            self.serial = 0;
+        }
+    }
+}
+pub(crate) enum Op {
+    Copy(Copy),
+    Render(render::Batch),
+    Compute(Rc<Compute>, binding::Bound, [u32; 3]),
+    Mipmap(w::Texture, TextureFormat),
+}
+/// An invariant transaction brand prevents frames from being exchanged even
+/// between nested sessions. All lowered operations own their input data.
+pub struct Frame<'f, 'tx> {
+    pub(crate) dev: &'f mut GraphicsDevice,
+    pub(crate) journal: Journal,
+    pub(crate) ops: Vec<Op>,
+    pub(crate) slot: usize,
+    failed: bool,
+    uncertain: bool,
+    transfer_bytes: u32,
+    uploads: u64,
+    downloads: u64,
+    pub(crate) readbacks: Vec<readback::Shared>,
+    brand: PhantomData<fn(&'tx ()) -> &'tx ()>,
+}
+impl<'f, 'tx> Frame<'f, 'tx> {
+    pub(crate) fn begin(dev: &'f mut GraphicsDevice) -> Result<Self, Error> {
+        dev.gpu.check()?;
+        if dev.stats.recovery_required {
+            return Err(Error::RecoveryRequired);
+        }
+        dev.completed(false)?;
+        let slot = dev.stats.submitted as usize % 2;
+        if let Some(index) = dev.flights[slot].index.clone() {
+            dev.gpu.poll(w::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            })?;
+            dev.completed(false)?;
+        }
+        dev.flights[slot].arena.reset();
+        Ok(Self {
+            dev,
+            slot,
+            journal: Default::default(),
+            ops: Vec::new(),
+            failed: false,
+            uncertain: false,
+            transfer_bytes: 0,
+            uploads: 0,
+            downloads: 0,
+            readbacks: Vec::new(),
+            brand: PhantomData,
+        })
+    }
+    pub(crate) fn step<T>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.failed {
+            return Err(Error::Graphics("transaction already failed"));
+        }
+        let result = run(self);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+    pub(crate) fn charge(&mut self, bytes: u32, upload: bool) -> Result<(), Error> {
+        self.transfer_bytes = self
+            .transfer_bytes
+            .next_multiple_of(512)
+            .checked_add(bytes)
+            .filter(|n| *n <= self.dev.config.transfer.max_bytes && bytes > 0)
+            .ok_or(Error::Graphics("frame transfer capacity exceeded"))?;
+        if upload {
+            self.uploads += 1;
+        } else {
+            self.downloads += 1;
+        }
+        Ok(())
+    }
+    pub(crate) fn submit(mut self) -> Result<Receipt, Error> {
+        if self.failed {
+            return Err(Error::Graphics("transaction already failed"));
+        }
+        if self.ops.is_empty() {
+            self.journal.commit();
+            return Ok(Receipt::Idle);
+        }
+        let serial = self
+            .dev
+            .stats
+            .submitted
+            .checked_add(1)
+            .ok_or(Error::Graphics("submission serial exhausted"))?;
+        let dev = &mut *self.dev;
+        let slot = &mut dev.flights[self.slot];
+        let mut staging = Vec::new();
+        let mut render_passes = 0;
+        let mut mip_passes = 0;
+        let command =
+            dev.gpu
+                .scoped("encode and finish transaction", || -> Result<_, Error> {
+                    let mut encoder = dev.gpu.device.create_command_encoder(&Default::default());
+                    for page in &slot.arena.pages {
+                        if !page.data.is_empty() {
+                            let stage = transfer::staging(&dev.gpu, &page.data)?;
+                            encoder.copy_buffer_to_buffer(
+                                &stage,
+                                0,
+                                &page.buffer,
+                                0,
+                                page.data.len() as u64,
+                            );
+                            staging.push(stage);
+                        }
+                    }
+                    for op in &self.ops {
+                        match op {
+                            Op::Copy(copy) => copy.encode(&dev.gpu, &mut encoder, &mut staging)?,
+                            Op::Render(batch) => {
+                                batch.encode(&mut encoder);
+                                render_passes += 1;
+                            }
+                            Op::Compute(p, groups, grid) => {
+                                let mut pass = encoder.begin_compute_pass(&Default::default());
+                                pass.set_pipeline(&p.pipeline);
+                                for (i, g, offsets) in groups {
+                                    pass.set_bind_group(*i, g, offsets);
+                                }
+                                pass.dispatch_workgroups(grid[0], grid[1], grid[2]);
+                            }
+                            Op::Mipmap(texture, format) => {
+                                mip_passes +=
+                                    dev.mips.encode(&dev.gpu, &mut encoder, texture, *format)?;
+                            }
+                        }
+                    }
+                    Ok(encoder.finish())
+                })??;
+        // Native wgpu returns None only when no submission started. A successful
+        // index plus an error is ambiguous and must quarantine the journal.
+        let mut index = None;
+        let outcome = dev.gpu.scoped("submit transaction", || {
+            index = dev.gpu.queue.submit([command]);
+        });
+        if index.is_none() {
+            return match outcome {
+                Err(e) => Err(e),
+                Ok(()) => Err(Error::Graphics("submission did not start")),
+            };
+        }
+        self.uncertain = true;
+        let index = index.ok_or(Error::RecoveryRequired)?;
+        slot.serial = serial;
+        slot.index = Some(index);
+        slot.staging = staging;
+        dev.stats.transient_sets += slot.staging.len() as u64;
+        dev.stats.submitted = serial;
+        let done = dev.done.clone();
+        dev.gpu.queue.on_submitted_work_done(move || {
+            done.fetch_max(serial, Ordering::Release);
+        });
+        if outcome.is_err() {
+            dev.stats.recovery_required = true;
+            return Err(Error::RecoveryRequired);
+        }
+        for slot in &self.readbacks {
+            readback::submitted(slot, serial)?;
+        }
+        dev.stats.uploads += self.uploads;
+        dev.stats.downloads += self.downloads;
+        dev.metrics.render_passes += render_passes;
+        dev.metrics.mip_passes += mip_passes;
+        self.journal.commit();
+        self.readbacks.clear();
+        self.uncertain = false;
+        Ok(Receipt::OffscreenSubmitted)
+    }
+}
+impl Drop for Frame<'_, '_> {
+    fn drop(&mut self) {
+        self.journal.rollback(self.uncertain);
+        for slot in &self.readbacks {
+            readback::abort(slot, self.uncertain);
+        }
+    }
+}
+impl GpuFrame for Frame<'_, '_> {
+    fn write_buffer(&mut self, id: GpuBufferId, offset: u32, data: &[u8]) -> Result<(), Error> {
+        self.step(|f| f.upload_buffer(id, offset, data))
+    }
+    fn write_texture(&mut self, id: GpuTextureId, data: &[u8]) -> Result<(), Error> {
+        self.step(|f| {
+            let size = f.dev.resources.images.get(id.key())?.desc.size;
+            f.upload_texture(id, Rect::full(size), data)
+        })
+    }
+    fn patch_texture(&mut self, id: GpuTextureId, rect: Rect, data: &[u8]) -> Result<(), Error> {
+        self.step(|f| f.upload_texture(id, rect, data))
+    }
+    fn attachment_pass(&mut self, targets: RenderTargets) -> Result<(), Error> {
+        self.step(|f| f.attach(targets))
+    }
+    fn custom_pass(
+        &mut self,
+        id: CustomPipelineId<'_>,
+        targets: RenderTargets,
+        pass: &CustomDrawPass<'_>,
+    ) -> Result<(), Error> {
+        self.step(|f| f.draw(id, targets, pass))
+    }
+    fn dispatch(
+        &mut self,
+        id: ComputePipelineId,
+        dispatch: &ComputeDispatch<'_>,
+    ) -> Result<(), Error> {
+        self.step(|f| {
+            let p = f.dev.resources.compute.get(id.key())?.clone();
+            dispatch.validate(&p.layout)?;
+            if dispatch
+                .groups
+                .iter()
+                .any(|n| *n > f.dev.gpu.limits.max_compute_workgroups_per_dimension)
+            {
+                return Err(Error::InvalidDispatch);
+            }
+            let bound = f.bindings(&p.groups, &p.layout, dispatch.bindings, &[], &p.formats)?;
+            f.ops.push(Op::Compute(p, bound, dispatch.groups));
+            Ok(())
+        })
+    }
+    fn download_region(
+        &mut self,
+        id: GpuTextureId,
+        rect: Rect,
+        dst: ReadbackId,
+    ) -> Result<(), Error> {
+        self.step(|f| f.download_image(id, rect, dst))
+    }
+    fn download_buffer(&mut self, range: BufferRange, dst: ReadbackId) -> Result<(), Error> {
+        self.step(|f| f.download_bytes(range, dst))
+    }
+}

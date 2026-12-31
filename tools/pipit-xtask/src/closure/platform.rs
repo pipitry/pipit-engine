@@ -4,6 +4,7 @@ use super::*;
 
 pub const CASES: &[(&str, &[&str])] = &[
     ("pipit-gpu", &["", "default", "all"]),
+    ("pipit-wgpu", &["", "default", "all"]),
     ("pipit-pshd", &["", "default", "encode", "portable", "all"]),
     ("pipit-shaderc", &["", "default", "all"]),
     (

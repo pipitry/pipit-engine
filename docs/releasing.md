@@ -1,7 +1,7 @@
 # Releasing Pipit
 
 Only authorized release automation publishes. [release-plz.toml](../release-plz.toml)
-keeps the 23 public packages in the `pipit` version group, inheriting the same
+keeps the 24 public packages in the `pipit` version group, inheriting the same
 workspace version. `pipit-xtask` is private. An archive check is local: it does
 not create a crate, reserve a name or prove that a registry upload will succeed.
 
@@ -75,7 +75,7 @@ not a reason to silently change methods.
 | --- | ---: | --- |
 | 0 | 9 | `pipit-addressables`, `pipit-core`, `pipit-css`, `pipit-ecs`, `pipit-flow`, `pipit-playback`, `pipit-pshd`, `pipit-quickjs`, `pipit-save` |
 | 1 | 6 | `pipit-gpu`, `pipit-headless`, `pipit-mod`, `pipit-physics`, `pipit-shaderc`, `pipit-ui-macros` |
-| 2 | 1 | `pipit-sdl` |
+| 2 | 2 | `pipit-sdl`, `pipit-wgpu` |
 | 3 | 6 | `pipit-2d`, `pipit-audio`, `pipit-full`, `pipit-particles`, `pipit-ui`, `pipit-window` |
 | 4 | 1 | `pipit-engine` |
 
@@ -86,7 +86,7 @@ with increasing delays and jitter rather than starting parallel retries. Check
 the registry and index for every attempted name and version, especially after
 a timeout. Resume the same authorized release from the first missing package
 once the cooldown expires. Do not republish an accepted version or bump versions
-just to work around the limit. Verify all 23 versions before switching credentials.
+just to work around the limit. Verify all 24 versions before switching credentials.
 
 ## Subsequent releases: Trusted Publishing (OIDC)
 
@@ -112,7 +112,7 @@ publishing, remove the secret and clear the variable.
 ## 中文摘要
 
 首次发布须使用限定为 `pipit-*` 的短期令牌，将其保存为 Actions 密钥 `CARGO_REGISTRY_TOKEN`。
-按上表五层顺序发布 23 个包，等待上游版本在索引中可见。遇到 429 时遵守服务端退避时间，核对已成功的版本后再续发，不并行重试。
+按上表五层顺序发布 24 个包，等待上游版本在索引中可见。遇到 429 时遵守服务端退避时间，核对已成功的版本后再续发，不并行重试。
 首次发布后，逐包绑定 `pipitry/pipit-engine` 的 `release.yml`，将仓库变量 `CRATES_OIDC_ENABLED` 设为 `true`，移除并撤销旧令牌。
 云端 CI 仅在 Ubuntu Linux 上运行。macOS 的 [SDL3 原生检查](native.md)在本地执行，不阻塞发布。
 未配置凭据时自动发布会成功跳过；仍可在 `main` 手动选择 `release-pr`。手动 `release` 也要求对应提交通过推送 CI，并遵循发布 PR 规则。

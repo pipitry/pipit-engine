@@ -142,6 +142,7 @@ fn lower(owner: &str) -> &'static str {
         "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl",
         "pipit-2d" => "pipit-core pipit-sdl",
         "pipit-gpu" | "pipit-shaderc" => "pipit-pshd",
+        "pipit-wgpu" => "pipit-gpu pipit-pshd",
         "pipit-sdl" => "pipit-gpu pipit-pshd",
         "pipit-window" => "pipit-sdl",
         "pipit-headless" => "pipit-core pipit-ecs",
@@ -194,10 +195,11 @@ impl Dep {
 fn common_edge(p: &Package, d: &Dep) -> bool {
     !extensions::host_token(&d.name)
         && !extensions::host_token(d.alias())
-        && (!banned(&d.name) || shader::edge(p, d))
+        && (!banned(&d.name) || shader::edge(p, d) || graphics::edge(p, d))
         && (d.name != "pipit-pshd"
             || !(d.enables(p, "encode") || d.enables(p, "portable"))
-            || shader::edge(p, d))
+            || shader::edge(p, d)
+            || graphics::edge(p, d))
         && !d.forwarded(p).any(|(_, f)| banned(f))
 }
 
@@ -207,7 +209,7 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         return common_edge(p, d) && facade::edge(p, d);
     }
     if !common_edge(p, d)
-        || !transition::valid(p, d)
+        || p.name != "pipit-wgpu" && !transition::valid(p, d)
         || (d.path.is_some() || n == "pipit" || n.starts_with("pipit-")) && !allowed(o, n)
     {
         return false;
@@ -235,6 +237,7 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         "pipit-2d" if listed("pipit-pshd pipit-gpu", n) => return false,
         "pipit-pshd" => return false,
         "pipit-gpu" => return n == "pipit-pshd" && transition::contract_edge(p, d),
+        "pipit-wgpu" => return graphics::edge(p, d),
         "pipit-shaderc" => return shader::edge(p, d) || d.kind.is_none() && n == "serde_json",
         "pipit-sdl" => {
             return match n {
@@ -382,7 +385,9 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                         .into_iter()
                         .flatten()
                         .all(|s| clean(s))
-                    && d.features.iter().all(|s| clean(s) && !banned(s))
+                    && d.features
+                        .iter()
+                        .all(|s| clean(s) && (!banned(s) || graphics::edge(p, d)))
                     && edge(p, d),
                 "forbidden dependency {} -> {}",
                 p.name,
@@ -473,7 +478,10 @@ fn tables(path: &str, t: &toml::Value, banned: fn(&str) -> bool, table: &str) ->
                     .get("package")
                     .and_then(toml::Value::as_str)
                     .unwrap_or(alias);
-                if name == alias && shader::declaration(path, table, key, name, spec) {
+                if name == alias
+                    && (shader::declaration(path, table, key, name, spec)
+                        || graphics::declaration(path, table, key, name, spec))
+                {
                     continue;
                 }
                 ensure!(

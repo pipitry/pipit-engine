@@ -1,0 +1,126 @@
+use super::*;
+use pollster::block_on;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+pub(crate) fn driver(operation: &'static str, e: impl std::fmt::Display) -> Error {
+    Error::Driver {
+        operation,
+        detail: e.to_string(),
+    }
+}
+
+pub(crate) struct Native {
+    pub device: w::Device,
+    pub queue: w::Queue,
+    pub adapter: w::Adapter,
+    pub limits: w::Limits,
+    pub name: String,
+    lost: Arc<AtomicBool>,
+    uncaptured: Arc<AtomicBool>,
+}
+impl Native {
+    pub fn open(policy: AdapterPolicy) -> Result<Self, Error> {
+        let backends = w::Instance::enabled_backend_features()
+            & (w::Backends::VULKAN | w::Backends::METAL | w::Backends::DX12);
+        if backends.is_empty() {
+            return Err(Error::Graphics("no compiled native GPU backend"));
+        }
+        let instance = w::Instance::new(w::InstanceDescriptor {
+            backends,
+            ..w::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = block_on(instance.request_adapter(&w::RequestAdapterOptions {
+            power_preference: match policy {
+                AdapterPolicy::HighPerformance => w::PowerPreference::HighPerformance,
+                AdapterPolicy::LowPower => w::PowerPreference::LowPower,
+                _ => Default::default(),
+            },
+            force_fallback_adapter: policy == AdapterPolicy::Software,
+            ..Default::default()
+        }))
+        .map_err(|e| driver("select adapter", e))?;
+        let features = adapter.features()
+            & (w::Features::TEXTURE_COMPRESSION_BC
+                | w::Features::TEXTURE_COMPRESSION_ASTC
+                | w::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+        let (device, queue) = block_on(adapter.request_device(&w::DeviceDescriptor {
+            required_features: features,
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .map_err(|e| driver("open device", e))?;
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |_, _| flag.store(true, Ordering::Release));
+        let uncaptured = Arc::new(AtomicBool::new(false));
+        let flag = uncaptured.clone();
+        device.on_uncaptured_error(Arc::new(move |_| flag.store(true, Ordering::Release)));
+        let name = format!("{:?}", adapter.get_info().backend).to_ascii_lowercase();
+        let limits = device.limits();
+        Ok(Self {
+            device,
+            queue,
+            adapter,
+            limits,
+            name,
+            lost,
+            uncaptured,
+        })
+    }
+    pub fn check(&self) -> Result<(), Error> {
+        if self.lost.load(Ordering::Acquire) {
+            Err(Error::Graphics("device lost; create a new session"))
+        } else if self.uncaptured.load(Ordering::Acquire) {
+            Err(Error::RecoveryRequired)
+        } else {
+            Ok(())
+        }
+    }
+    pub fn recover(&self) -> Result<(), Error> {
+        self.uncaptured.store(false, Ordering::Release);
+        if let Err(e) = self.poll(w::PollType::wait_indefinitely()) {
+            self.uncaptured.store(true, Ordering::Release);
+            return Err(e);
+        }
+        Ok(())
+    }
+    pub fn poll(&self, how: w::PollType) -> Result<(), Error> {
+        self.device.poll(how).map_err(|e| driver("poll", e))?;
+        self.check()
+    }
+    pub fn scoped<T>(&self, operation: &'static str, f: impl FnOnce() -> T) -> Result<T, Error> {
+        self.check()?;
+        let oom = self.device.push_error_scope(w::ErrorFilter::OutOfMemory);
+        let internal = self.device.push_error_scope(w::ErrorFilter::Internal);
+        let validation = self.device.push_error_scope(w::ErrorFilter::Validation);
+        let value = f();
+        let error = block_on(validation.pop())
+            .or(block_on(internal.pop()))
+            .or(block_on(oom.pop()));
+        self.check()?;
+        match error {
+            None => Ok(value),
+            Some(e) => Err(driver(operation, e)),
+        }
+    }
+    pub fn buffer(
+        &self,
+        size: u64,
+        usage: w::BufferUsages,
+        mapped: bool,
+    ) -> Result<w::Buffer, Error> {
+        if size == 0 || size > self.limits.max_buffer_size {
+            return Err(Error::InvalidLimits);
+        }
+        self.scoped("create buffer", || {
+            self.device.create_buffer(&w::BufferDescriptor {
+                label: None,
+                size,
+                usage,
+                mapped_at_creation: mapped,
+            })
+        })
+    }
+}

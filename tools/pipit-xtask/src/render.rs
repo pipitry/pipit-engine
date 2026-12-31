@@ -11,6 +11,7 @@ pub fn per_file(path: &str, s: &str) -> Result<()> {
     if path.starts_with("crates/pipit-2d/src/native/sdl")
         || path.starts_with("crates/pipit-sdl/src/")
         || path.starts_with("crates/pipit-gpu/src/")
+        || path.starts_with("crates/pipit-wgpu/src/")
     {
         owner_thread(path, s)?;
     }

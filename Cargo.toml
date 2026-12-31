@@ -10,6 +10,7 @@ members = [
     "crates/pipit-playback",
     "crates/pipit-pshd",
     "crates/pipit-gpu",
+    "crates/pipit-wgpu",
     "crates/pipit-sdl",
     "crates/pipit-window",
     "crates/pipit-engine",
@@ -31,6 +32,9 @@ members = [
 version = "0.1.0"
 
 [workspace.dependencies]
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulkan", "metal", "dx12", "wgsl", "naga-ir"] }
+pollster = { version = "1.0.3", default-features = false }
+pipit-wgpu = { path = "crates/pipit-wgpu", version = "0.1.0" }
 naga = { version = "=31.0.1", default-features = false }
 cc = { version = "1", default-features = false }
 regex = "1"

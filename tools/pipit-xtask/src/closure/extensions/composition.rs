@@ -46,6 +46,7 @@ pub(super) fn denied_capability(name: &str, flags: &str, dep: &str, enabled: &st
             "pipit-ui" | "pipit-particles" => sdl && exact(enabled, "gpu"),
             _ => false,
         },
+        "pipit-wgpu" => false,
         "pipit-gpu" | "pipit-pshd" => {
             (name == "pipit-audio" || sdl && listed("pipit-ui pipit-particles", name))
                 && exact(enabled, "")

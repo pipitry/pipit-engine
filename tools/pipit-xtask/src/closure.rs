@@ -85,6 +85,9 @@ fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> bool {
     if dep.starts_with("pipit-") && !arch::pipit(dep) && !arch::tool(dep) {
         return true;
     }
+    if name == "pipit-wgpu" {
+        return false;
+    }
     if let Some(bad) = platform::forbidden(name, flags, dep, enabled)
         .or_else(|| standalone::forbidden(name, flags, dep, enabled))
     {
@@ -141,7 +144,9 @@ pub fn audit<'a>(
             .split_whitespace()
             .nth(1)
             .and_then(|v| v.strip_prefix('v'));
-        let authorized = shader::row(name, dep, version, enabled).unwrap_or_else(|| !banned(dep));
+        let authorized = graphics::row(name, dep, version, enabled)
+            .or_else(|| shader::row(name, dep, version, enabled))
+            .unwrap_or_else(|| !banned(dep));
         packages.insert(dep);
         let mobile = matches!(target, ANDROID | IOS);
         ensure!(
@@ -152,7 +157,7 @@ pub fn audit<'a>(
                 && authorized
                 && (name == shader::COMPILER || dep != shader::COMPILER)
                 && (dep != "pipit-pshd"
-                    || matches!(name, "pipit-pshd" | shader::COMPILER)
+                    || matches!(name, "pipit-pshd" | "pipit-wgpu" | shader::COMPILER)
                     || !(has("encode") || has("portable")))
                 && !(mobile && listed("x11-dl wayland-client", dep)),
             "unexpected {row}"

@@ -61,7 +61,7 @@ def main():
     require(hashlib.sha256(license_bytes).hexdigest() == template['license-sha256'],
             'MITNC-1.0 license drift')
     public = {p['name']: p for p in data['packages'] if p['publish'] != []}
-    require(len(public) == 23 and set(public) == set(template['packages']) - {'pipit-xtask'},
+    require(len(public) == 24 and set(public) == set(template['packages']) - {'pipit-xtask'},
             'unexpected publish set')
     config = read_config('release-plz.toml')['package']
     group = {p['name'] for p in config if p.get('version_group') == 'pipit'}

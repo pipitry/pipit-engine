@@ -40,6 +40,10 @@ name = "pipit-pshd"
 version_group = "pipit"
 
 [[package]]
+name = "pipit-wgpu"
+version_group = "pipit"
+
+[[package]]
 name = "pipit-gpu"
 version_group = "pipit"
 

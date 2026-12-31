@@ -165,16 +165,22 @@ pub fn graphics(nodes: &[Node], roles: &[GraphicsRole]) -> Result<(), Fault> {
 pub fn offline(
     nodes: &[Node],
     compiler: Option<usize>,
+    alternate: Option<usize>,
     naga: u64,
     encode: u64,
     portable: u64,
 ) -> Result<(), Fault> {
     let n = nodes.len();
-    if n > 64 || compiler.is_some_and(|i| i >= n) {
+    if n > 64
+        || compiler.is_some_and(|i| i >= n)
+        || alternate.is_some_and(|i| i >= n)
+        || compiler.is_some() && compiler == alternate
+    {
         return Err(Fault::InvalidIndex);
     }
     let owner = compiler.map_or(0, |i| 1u64 << i);
-    let mismatch = (naga ^ owner) | (encode ^ owner) | (portable ^ owner);
+    let native = alternate.map_or(0, |i| 1u64 << i);
+    let mismatch = (naga ^ (owner | native)) | (encode ^ owner) | (portable ^ (owner | native));
     if mismatch != 0 {
         let i = mismatch.trailing_zeros() as usize;
         return Err(if i < n {
@@ -241,7 +247,8 @@ fn proof_offline_capabilities_do_not_reach_runtime() {
     let mask = || u64::from(kani::any::<u8>() & 7);
     let (naga, encode, portable) = (mask(), mask(), mask());
     let compiler = kani::any::<bool>().then_some(2);
-    let accepted = offline(&nodes, compiler, naga, encode, portable).is_ok();
+    let alternate = kani::any::<bool>().then_some(1);
+    let accepted = offline(&nodes, compiler, alternate, naga, encode, portable).is_ok();
     kani::cover!(accepted && naga == 4 && nodes[2].dependencies == 1);
     kani::cover!(!accepted && naga == 5 && encode == 4 && portable == 4);
     kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
@@ -249,13 +256,16 @@ fn proof_offline_capabilities_do_not_reach_runtime() {
         for root in 0..SIZE {
             for destination in 0..SIZE {
                 if (naga | encode | portable) & (1 << destination) != 0 {
-                    assert!(Some(destination) == compiler);
-                    assert!(!reaches(&nodes, root, destination));
+                    assert!(Some(destination) == compiler || Some(destination) == alternate);
+                    if Some(destination) == compiler {
+                        assert!(!reaches(&nodes, root, destination));
+                    }
                 }
             }
         }
-        assert!(naga == encode && naga == portable);
-        assert!((naga != 0) == compiler.is_some());
+        assert!(naga == portable);
+        assert!((encode != 0) == compiler.is_some());
+        assert!((naga & !encode != 0) == alternate.is_some());
     }
 }
 

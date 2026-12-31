@@ -274,7 +274,8 @@ fn offline(g: &Graph, names: &[&str], nodes: &[Node]) -> Result<()> {
         }
     }
     let compiler = names.iter().position(|&name| name == shader::COMPILER);
-    arch_contract::offline(nodes, compiler, naga, encode, portable)
+    let alternate = names.iter().position(|&name| name == "pipit-wgpu");
+    arch_contract::offline(nodes, compiler, alternate, naga, encode, portable)
         .map_err(|e| diagnostic(e, names))
 }
 

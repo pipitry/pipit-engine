@@ -1,7 +1,7 @@
 //! Offline-only dependencies. Keep shared registry packages (e.g. bytemuck)
 //! unrestricted, but pin every new package identity in the shader closure.
 use crate::{
-    arch::{Dep, Package, listed},
+    arch::{Dep, Package},
     *,
 };
 use toml::Value;
@@ -13,8 +13,13 @@ const MANIFEST: &str = "tools/pipit-shaderc/Cargo.toml";
 // (name, locked version, allowed direct parents, resolved features).
 // The two older hash table crates coexist with unrelated, newer versions.
 const PRIVATE: &[(&str, &str, &str, &str)] = &[
-    ("naga", "31.0.1", COMPILER, "spv-in,wgsl-in,wgsl-out"),
-    ("naga-types", "31.0.1", "naga", ""),
+    (
+        "naga",
+        "31.0.1",
+        "pipit-shaderc pipit-wgpu wgpu-hal wgpu-core wgpu-naga-bridge wgpu",
+        "spv-in,wgsl-in,wgsl-out",
+    ),
+    ("naga-types", "31.0.1", "naga wgpu-types", ""),
     ("spirv", "0.4.0+sdk-1.4.341.0", "naga", ""),
     ("cfg_aliases", "0.2.2", "naga", ""),
     ("bit-set", "0.11.1", "naga", ""),
@@ -121,64 +126,9 @@ pub fn declaration(path: &str, table: &str, key: &str, name: &str, spec: &Value)
             })
 }
 
-// Check *every* incoming edge, not just reachability from the permitted root.
-// This also catches a workspace root reaching Naga via a shared registry node.
+#[cfg(test)]
 pub fn lock(entries: &[Value]) -> Result<()> {
-    let mut seen = BTreeSet::new();
-    let mut incoming = BTreeSet::new();
-    let mut compiler = false;
-    for entry in entries {
-        let owner = entry["name"].as_str().context("missing lock name")?;
-        let version = entry["version"].as_str().context("missing version")?;
-        if owner == COMPILER {
-            ensure!(
-                !compiler && entry.get("source").is_none(),
-                "invalid shaderc lock owner"
-            );
-            compiler = true;
-        }
-        if let Some(&(name, required, _, _)) = PRIVATE
-            .iter()
-            .find(|p| p.0 == owner && (!shared(owner) || p.1 == version))
-        {
-            ensure!(
-                version == required
-                    && entry.get("source").and_then(Value::as_str) == Some(REGISTRY)
-                    && seen.insert(name),
-                "wrong or duplicate shader package: {name} {version}"
-            );
-        }
-        let Some(deps) = entry.get("dependencies") else {
-            continue;
-        };
-        for dep in deps.as_array().context("invalid lock dependencies")? {
-            let mut fields = dep
-                .as_str()
-                .context("invalid lock edge")?
-                .split_whitespace();
-            let child = fields.next().context("empty lock edge")?;
-            ensure!(child != COMPILER, "{owner} cannot depend on shaderc");
-            let pin = fields.next();
-            if let Some(&(name, required, parents, _)) = PRIVATE.iter().find(|p| p.0 == child) {
-                if shared(child) && pin.is_some_and(|v| v != required) {
-                    continue;
-                }
-                ensure!(
-                    listed(parents, owner)
-                        && (owner != "hashbrown" || version == "0.15.5")
-                        && pin.is_none_or(|v| v == required)
-                        && fields.next().is_none(),
-                    "unauthorized shader edge: {owner} -> {name}"
-                );
-                incoming.insert(name);
-            }
-        }
-    }
-    ensure!(
-        seen == incoming && seen.len() == if compiler { PRIVATE.len() } else { 0 },
-        "incomplete or orphaned shader lock graph: {seen:?} vs {incoming:?}"
-    );
-    Ok(())
+    crate::graphics::lock(entries)
 }
 
 pub fn row(root: &str, name: &str, version: Option<&str>, flags: &str) -> Option<bool> {

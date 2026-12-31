@@ -6,6 +6,7 @@ pub fn retired(name: &str) -> bool {
     re!(include_str!("retired.regex").trim()).is_match(name)
         || re!(r"^(naga|spirv)($|[-_])").is_match(name)
         || shader::restricted(name)
+        || graphics::restricted(name)
 }
 fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
     let doc: Value = toml::from_str(files.get(path).with_context(|| format!("missing {path}"))?)
@@ -45,11 +46,11 @@ fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
             );
         }
         ensure!(
-            !denied(name) || shader::restricted(name),
+            !denied(name) || shader::restricted(name) || graphics::restricted(name),
             "{path}: retired package {name}"
         );
     }
-    shader::lock(entries)
+    graphics::lock(entries)
 }
 pub fn obsolete(owner: &str, flag: &str) -> bool {
     matches!(
@@ -69,7 +70,10 @@ pub fn check_with(files: &Files, extensions: bool, denied: fn(&str) -> bool) -> 
         required.extend(arch::publish::EXTENSIONS);
     }
     for (path, s) in files {
-        ensure!(!path.ends_with(".wgsl"), "obsolete shader {path}");
+        ensure!(
+            !path.to_ascii_lowercase().ends_with(".wgsl") || graphics::wgsl(path),
+            "obsolete shader {path}"
+        );
         if !path.ends_with("Cargo.toml") {
             continue;
         }
@@ -116,7 +120,7 @@ mod tests {
     fn contract_lock_cannot_hide_a_driver() {
         let check = |deps: &str| {
             let data = format!(
-                "version=4\n[[package]]\nname='pipit-gpu'\nversion='0.1.0'\ndependencies=[{deps}]"
+                "version=4\n[[package]]\nname='pipit-gpu'\nversion='0.1.0'\ndependencies=[{deps}]\n[[package]]\nname='pipit-pshd'\nversion='0.1.0'"
             );
             lock(
                 &Files::from([("Cargo.lock".into(), data)]),

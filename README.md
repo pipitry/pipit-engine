@@ -28,7 +28,7 @@ Core crates never depend on extensions. The CLI is an offline tool, not a runtim
 
 ```mermaid
 flowchart LR
-    C["Core · 11 crates"] --> E["Extensions · 10 crates"]
+    C["Core · 12 crates"] --> E["Extensions · 10 crates"]
     E --> F["Facade · pipit-engine"]
     C --> F
     C -->|pipit-pshd| T["CLI · pipit-shaderc"]
@@ -41,6 +41,7 @@ flowchart LR
 | Core | [pipit-ecs](https://crates.io/crates/pipit-ecs) | Typed component tables, worlds and schedules |
 | Core | [pipit-headless](https://crates.io/crates/pipit-headless) | Fixed-step runner and wake deadlines |
 | Core | [pipit-pshd](https://crates.io/crates/pipit-pshd) | Validated shader package reader |
+| Core | [pipit-wgpu](https://crates.io/crates/pipit-wgpu) | Native offscreen graphics and compute through wgpu |
 | Core | [pipit-gpu](https://crates.io/crates/pipit-gpu) | Safe graphics and compute contracts shared by backends |
 | Core | [pipit-sdl](https://crates.io/crates/pipit-sdl) | SDL3 GPU, compute, windows and audio streams |
 | Core | [pipit-window](https://crates.io/crates/pipit-window) | Input snapshots, focus and window policy |

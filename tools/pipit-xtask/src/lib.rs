@@ -23,6 +23,7 @@ macro_rules! re {
 }
 pub mod arch;
 pub mod closure;
+mod graphics;
 pub mod guards;
 pub mod render;
 pub mod repo;

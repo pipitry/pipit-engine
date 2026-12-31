@@ -15,7 +15,9 @@ fn reject_additions(name: &str, flags: &str, target: &str, base: &str, groups: &
     {
         let row = format!("{dep} v0|default (*)");
         let tree = format!("{base}\n{row}");
-        let error = validate(name, flags, target, &tree).unwrap_err();
+        let result = validate(name, flags, target, &tree);
+        assert!(result.is_err(), "{name} [{flags}] accepted {row}");
+        let error = result.unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("unexpected {row}"),
@@ -88,6 +90,7 @@ fn platform_models_and_bridges_have_exact_closures() {
         .collect();
     for (name, flags) in [
         ("pipit-gpu", "default all"),
+        ("pipit-wgpu", "default all"),
         ("pipit-pshd", "default encode portable all"),
         ("pipit-shaderc", "default all"),
         ("pipit-sdl", "default gpu audio window full all"),
@@ -107,7 +110,7 @@ fn platform_models_and_bridges_have_exact_closures() {
                 _ => "",
             };
             let mut good = format!("pipit-pshd v0|{shader}");
-            if name == "pipit-shaderc" {
+            if matches!(name, "pipit-shaderc" | "pipit-wgpu") {
                 good = tree(Path::new("../.."), name, flag, "all").unwrap();
             } else if name == "pipit-gpu" {
                 good += if flag.is_empty() {
