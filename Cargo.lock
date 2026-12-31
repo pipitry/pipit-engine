@@ -1084,6 +1084,7 @@ dependencies = [
  "pipit-ecs",
  "pipit-flow",
  "pipit-full",
+ "pipit-gpu",
  "pipit-headless",
  "pipit-mod",
  "pipit-particles",
@@ -1094,6 +1095,7 @@ dependencies = [
  "pipit-save",
  "pipit-sdl",
  "pipit-ui",
+ "pipit-wgpu",
  "pipit-window",
 ]
 
@@ -1110,9 +1112,11 @@ name = "pipit-full"
 version = "0.1.0"
 dependencies = [
  "pipit-core",
+ "pipit-gpu",
  "pipit-headless",
  "pipit-pshd",
  "pipit-sdl",
+ "pipit-wgpu",
 ]
 
 [[package]]

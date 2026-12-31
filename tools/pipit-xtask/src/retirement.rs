@@ -56,7 +56,8 @@ pub fn obsolete(owner: &str, flag: &str) -> bool {
     matches!(
         flag,
         "bevy-compat" | "window-host" | "separate-attachments" | "render"
-    ) || flag == "gpu" && owner != "pipit-sdl"
+    ) || flag == "gpu" && !matches!(owner,"pipit-sdl"|"pipit-2d"|"pipit-ui"|"pipit-particles"|"pipit-engine"|"pipit-full")
+        || matches!(flag,"wgpu"|"wgpu-native") && !matches!(owner,"pipit-engine"|"pipit-full")
         // The scripting VM is unrelated to the retired rendering backend.
         || flag == "runtime" && owner != "pipit-quickjs"
 }
@@ -236,7 +237,7 @@ mod tests {
             "separate-attachments",
         ] {
             let mut f = files.clone();
-            f.get_mut("pipit-engine/Cargo.toml")
+            f.get_mut("pipit-window/Cargo.toml")
                 .unwrap()
                 .push_str(&format!("[features]\n{flag}=[]"));
             assert!(check(&f, false).is_err());

@@ -139,8 +139,8 @@ pub fn banned(n: &str) -> bool {
 // Transitive lower layers, not a mirror of actual manifest dependencies.
 fn lower(owner: &str) -> &'static str {
     match owner {
-        "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl",
-        "pipit-2d" => "pipit-core pipit-sdl",
+        "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl pipit-gpu pipit-wgpu",
+        "pipit-2d" => "pipit-core pipit-sdl pipit-gpu",
         "pipit-gpu" | "pipit-shaderc" => "pipit-pshd",
         "pipit-wgpu" => "pipit-gpu pipit-pshd",
         "pipit-sdl" => "pipit-gpu pipit-pshd",
@@ -200,7 +200,13 @@ fn common_edge(p: &Package, d: &Dep) -> bool {
             || !(d.enables(p, "encode") || d.enables(p, "portable"))
             || shader::edge(p, d)
             || graphics::edge(p, d))
-        && !d.forwarded(p).any(|(_, f)| banned(f))
+        && !d.forwarded(p).any(|(gate, f)| {
+            banned(f)
+                && !(p.name == "pipit-engine"
+                    && d.name == "pipit-full"
+                    && gate == f
+                    && matches!(f, "wgpu" | "wgpu-native"))
+        })
 }
 
 pub fn edge(p: &Package, d: &Dep) -> bool {
@@ -215,8 +221,15 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         return false;
     }
     match o {
+        "pipit-full" if n == "pipit-wgpu" => {
+            return transition::optional_graphics(p, d, "wgpu", "wgpu-native");
+        }
+        "pipit-full" if n == "pipit-gpu" => {
+            return transition::optional_graphics(p, d, "gpu", "wgpu");
+        }
         "pipit-full" => {
             return d.kind.is_none()
+                && d.target.is_none()
                 && !d.optional
                 && listed(lower(o), n)
                 && !d.uses_default_features
@@ -227,14 +240,16 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
                 && d.isolated(p, "sdl")
                 && !d.uses_default_features
                 && d.target.is_none()
-                && p.features["sdl"].len() == 1
+                && p.features["sdl"].len() == 2
+                && p.features["sdl"].iter().any(|f| f == "gpu")
                 && d.features.len() == 2
                 && ["gpu", "window"]
                     .iter()
                     .all(|f| d.features.iter().any(|s| s == f))
                 && d.forwarded(p).next().is_none();
         }
-        "pipit-2d" if listed("pipit-pshd pipit-gpu", n) => return false,
+        "pipit-2d" if n == "pipit-gpu" => return transition::optional_graphics(p, d, "gpu", "sdl"),
+        "pipit-2d" if n == "pipit-pshd" => return false,
         "pipit-pshd" => return false,
         "pipit-gpu" => return n == "pipit-pshd" && transition::contract_edge(p, d),
         "pipit-wgpu" => return graphics::edge(p, d),
@@ -347,6 +362,9 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                 "{}: native build script",
                 p.name
             );
+        }
+        if p.name == "pipit-full" {
+            transition::full_inventory(p)?;
         }
         if p.name == "pipit-gpu" {
             ensure!(
@@ -487,7 +505,10 @@ pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Res
         {
             if let Some((dep, flag)) = entry.as_str().and_then(|s| s.split_once('/')) {
                 ensure!(
-                    !banned(flag)
+                    (!banned(flag)
+                        || path == "crates/pipit-engine/Cargo.toml"
+                            && dep == "pipit-full?"
+                            && matches!(flag, "wgpu" | "wgpu-native"))
                         && !(readers.contains(dep.trim_end_matches('?'))
                             && matches!(flag, "encode" | "portable")),
                     "{path}: forbidden forwarded feature {flag}"

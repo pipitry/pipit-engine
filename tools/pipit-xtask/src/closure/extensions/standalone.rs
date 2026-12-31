@@ -8,6 +8,9 @@ pub const CASES: &[(&str, &[&str])] = &[
         &[
             "",
             "default",
+            "gpu",
+            "gpu,ttf",
+            "gpu,hot-reload",
             "hot-reload",
             "ttf",
             "default,ttf",
@@ -45,7 +48,10 @@ pub const CASES: &[(&str, &[&str])] = &[
             "native-runtime,pack",
         ],
     ),
-    ("pipit-particles", &["", "default", "sdl", "default,sdl"]),
+    (
+        "pipit-particles",
+        &["", "gpu", "default", "sdl", "default,sdl"],
+    ),
 ];
 
 const UI: &str = "pipit-css pipit-ui-macros arrayvec serde_json itoa memchr zmij slotmap smallvec taffy version_check";
@@ -57,16 +63,18 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
     let vorbis = wants(flags, "vorbis");
     let ttf = wants(flags, "ttf");
     let sdl = wants(flags, "sdl");
+    let gpu = sdl || wants(flags, "gpu");
     let allowed = match name {
         "pipit-ui" => match dep {
             "pipit-ui" => {
-                has("ttf") == ttf
+                has("gpu") == gpu
+                    && has("ttf") == ttf
                     && has("sdl") == sdl
                     && has("hot-reload") == wants(flags, "hot-reload")
             }
             // Cargo appends (*) for repeated packages, not a feature.
             "pipit-sdl" => sdl && matches!(enabled, "gpu" | "gpu (*)"),
-            "pipit-gpu" | "pipit-pshd" => sdl && exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => gpu && exact(enabled, ""),
             _ => {
                 listed(UI, dep)
                     || listed(POD, dep)
@@ -108,9 +116,12 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
         }
         "pipit-particles" => match dep {
             "pipit-sdl" => sdl && exact(enabled, "gpu"),
-            "pipit-gpu" | "pipit-pshd" => sdl && exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => gpu && exact(enabled, ""),
             "image" => exact(enabled, "png"),
-            _ if dep == name => exact(enabled, flags),
+            _ if dep == name => exact(
+                enabled,
+                &format!("{flags},{}", if sdl { "gpu" } else { "" }),
+            ),
             _ => {
                 listed(POD, dep)
                     || listed(JSON, dep)
@@ -133,6 +144,9 @@ const PNG: &str = "adler2 autocfg bytemuck byteorder-lite cfg-if crc32fast fdefl
 pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Result<()> {
     let ttf = wants(flags, "ttf");
     let mut required = vec![];
+    if wants(flags, "gpu") && listed("pipit-ui pipit-particles", name) {
+        required.push("pipit-gpu pipit-pshd");
+    }
     match name {
         "pipit-ui" => {
             required.push("pipit-css pipit-ui-macros");
@@ -141,7 +155,11 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
             }
         }
         "pipit-audio" => required.push("pipit-sdl pipit-gpu pipit-pshd"),
-        "pipit-particles" if wants(flags, "sdl") => required.push("pipit-sdl pipit-gpu pipit-pshd"),
+        "pipit-particles" => {
+            if wants(flags, "sdl") {
+                required.push("pipit-sdl pipit-gpu pipit-pshd");
+            }
+        }
         "pipit-addressables" => {
             if wants(flags, "build") {
                 required.push("basis-universal basis-universal-sys cc");

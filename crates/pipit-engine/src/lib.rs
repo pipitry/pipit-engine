@@ -13,6 +13,8 @@ pub use pipit_ecs as ecs;
 pub use pipit_flow as flow;
 #[cfg(feature = "full")]
 pub use pipit_full as full;
+#[cfg(feature = "gpu")]
+pub use pipit_gpu as gpu;
 pub use pipit_headless as headless;
 #[cfg(feature = "mod")]
 pub use pipit_mod as r#mod;
@@ -31,6 +33,8 @@ pub use pipit_save as save;
 pub use pipit_sdl as sdl;
 #[cfg(feature = "ui")]
 pub use pipit_ui as ui;
+#[cfg(feature = "wgpu")]
+pub use pipit_wgpu as wgpu;
 #[cfg(feature = "window")]
 pub use pipit_window as window;
 

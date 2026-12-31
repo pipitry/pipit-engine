@@ -360,6 +360,7 @@ fn order<'a>(g: &'a Graph, members: &Members<'a>) -> Result<Vec<&'a str>> {
             "pipit-pshd" => GraphicsRole::Shader,
             "pipit-sdl" => GraphicsRole::Sdl,
             "pipit-wgpu" => GraphicsRole::Alternate,
+            "pipit-2d" | "pipit-ui" | "pipit-particles" => GraphicsRole::Consumer,
             _ => GraphicsRole::Other,
         })
         .collect();

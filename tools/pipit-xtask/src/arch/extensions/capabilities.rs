@@ -68,7 +68,7 @@ pub(super) fn check(p: &Package) -> Result<()> {
                 .is_some_and(|flags| flags == &["dep:cc"])
                 && p.features
                     .get("sdl")
-                    .is_some_and(|flags| flags == &["dep:pipit-sdl"])
+                    .is_some_and(|flags| flags == &["gpu", "dep:pipit-sdl"])
                 && p.features.get("hot-reload").is_some_and(Vec::is_empty),
             "pipit-ui: ttf and sdl must be independent"
         );
@@ -142,6 +142,9 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
 
 fn drawing_or_data_edge(p: &Package, d: &Dep) -> bool {
     let (o, n) = (p.name.as_str(), d.name.as_str());
+    if listed("pipit-ui pipit-particles", o) && n == "pipit-gpu" {
+        return crate::arch::transition::optional_graphics(p, d, "gpu", "sdl");
+    }
     if o == "pipit-particles" && n == "pipit-sdl" {
         return d.kind.is_none()
             && !d.uses_default_features
@@ -149,7 +152,8 @@ fn drawing_or_data_edge(p: &Package, d: &Dep) -> bool {
             && d.isolated(p, "sdl")
             && d.target.is_none()
             && p.features["sdl"].contains(&format!("{}/gpu", d.alias()))
-            && p.features["sdl"].len() == 2;
+            && p.features["sdl"].iter().any(|f| f == "gpu")
+            && p.features["sdl"].len() == 3;
     }
 
     if o == "pipit-ui" && n == "pipit-sdl" {
@@ -291,7 +295,7 @@ mod tests {
                 optional: true,
                 ..Default::default()
             };
-            let features = vec!["dep:pipit-sdl".into(), "pipit-sdl/gpu".into()];
+            let features = vec!["dep:pipit-sdl".into(), "pipit-sdl/gpu".into(), "gpu".into()];
             package.features.insert("sdl".into(), features);
             assert!(edge(&package, &dep));
             dep.optional = false;
@@ -303,9 +307,10 @@ mod tests {
             }
             package.features.remove("other");
             dep.rename = Some("bridge".into());
-            package
-                .features
-                .insert("sdl".into(), vec!["dep:bridge".into(), "bridge/gpu".into()]);
+            package.features.insert(
+                "sdl".into(),
+                vec!["dep:bridge".into(), "bridge/gpu".into(), "gpu".into()],
+            );
             assert!(edge(&package, &dep));
             package.features.get_mut("sdl").unwrap()[1] = "bridge?/gpu".into();
             assert!(!edge(&package, &dep));

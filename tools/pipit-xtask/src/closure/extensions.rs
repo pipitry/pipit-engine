@@ -85,7 +85,7 @@ fn case(
     .map(drop)
     .with_context(|| format!("{name} [{features}] {target}"))
 }
-const PARTICLES: [&str; 4] = ["", "sdl", "default", "default,sdl"];
+const PARTICLES: [&str; 5] = ["gpu", "", "sdl", "default", "default,sdl"];
 pub fn particles(root: &Path, denied: &[&str]) -> Result<()> {
     let graph = arch::metadata(root)?;
     let selected = Selection::checkout(root, &graph, "")?;

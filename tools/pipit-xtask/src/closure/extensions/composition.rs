@@ -48,7 +48,8 @@ pub(super) fn denied_capability(name: &str, flags: &str, dep: &str, enabled: &st
         },
         "pipit-wgpu" | "raw-window-handle" => false,
         "pipit-gpu" | "pipit-pshd" => {
-            (name == "pipit-audio" || sdl && listed("pipit-ui pipit-particles", name))
+            (name == "pipit-audio"
+                || (sdl || wants("gpu")) && listed("pipit-ui pipit-particles", name))
                 && exact(enabled, "")
         }
         _ => {

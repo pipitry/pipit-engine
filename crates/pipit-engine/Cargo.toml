@@ -27,6 +27,9 @@ kind = "facade"
 
 [features]
 default = []
+gpu = ["dep:pipit-gpu", "pipit-2d/gpu", "pipit-ui?/gpu", "pipit-particles?/gpu", "pipit-full?/gpu"]
+wgpu = ["gpu", "dep:pipit-wgpu", "pipit-full?/wgpu"]
+wgpu-native = ["wgpu", "pipit-sdl/window", "pipit-sdl/audio", "pipit-window?/sdl", "pipit-audio?/sdl", "pipit-full?/wgpu-native"]
 flow = ["dep:pipit-flow"]
 ecs = ["dep:pipit-ecs"]
 window = ["dep:pipit-window"]
@@ -44,13 +47,15 @@ mod = ["dep:pipit-mod"]
 full-core = ["flow", "ecs", "window", "playback", "pshd", "full"]
 full-extensions = ["ui", "audio", "physics", "particles", "save", "addressables", "quickjs", "mod"]
 # Forward native support only to packages the application selected.
-native = ["pipit-sdl/full", "pipit-2d/sdl", "pipit-window?/sdl", "pipit-full?/native",
+native = ["gpu", "pipit-sdl/full", "pipit-2d/sdl", "pipit-window?/sdl", "pipit-full?/native",
           "pipit-ui?/sdl", "pipit-audio?/sdl", "pipit-particles?/sdl"]
 ui-sdl = ["ui", "pipit-ui/sdl"]
 audio-sdl = ["audio", "pipit-audio/sdl"]
 particles-sdl = ["particles", "pipit-particles/sdl"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
+pipit-wgpu = { workspace = true, optional = true, default-features = false }
 pipit-core = { workspace = true }
 pipit-headless = { workspace = true }
 pipit-sdl = { workspace = true }
@@ -73,3 +78,7 @@ pipit-mod = { workspace = true, optional = true }
 [[example]]
 name = "native_window"
 required-features = ["native"]
+
+[[example]]
+name = "wgpu_window"
+required-features = ["wgpu-native"]

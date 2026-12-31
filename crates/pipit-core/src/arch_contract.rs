@@ -118,6 +118,7 @@ pub enum GraphicsRole {
     Shader,
     Sdl,
     Alternate,
+    Consumer,
     Other,
 }
 
@@ -185,7 +186,7 @@ pub fn graphics(nodes: &[Node], roles: &[GraphicsRole]) -> Result<(), Fault> {
             if closure[i] & (1 << j) != 0
                 && match source {
                     Contract => target != Shader,
-                    Sdl => target == Alternate,
+                    Sdl | Consumer => target == Alternate,
                     Alternate => target == Sdl,
                     _ => false,
                 }
@@ -325,6 +326,21 @@ fn proof_gpu_contract_never_reaches_driver() {
         for (i, &role) in roles.iter().enumerate() {
             assert!(!reaches(&nodes, 0, i) || role == Shader);
         }
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_submitters_never_reach_alternate_backend() {
+    use GraphicsRole::*;
+    let nodes = symbolic();
+    let roles = [Consumer, if kani::any() { Sdl } else { Other }, Alternate];
+    let accepted = graphics(&nodes, &roles).is_ok();
+    kani::cover!(accepted && roles[1] == Sdl && reaches(&nodes, 0, 1));
+    kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
+    if accepted {
+        assert!(!reaches(&nodes, 0, 2));
     }
 }
 

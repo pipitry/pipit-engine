@@ -21,10 +21,15 @@ workspace = true
 
 [features]
 default = []
+gpu = ["dep:pipit-gpu"]
+wgpu = ["gpu", "dep:pipit-wgpu"]
+wgpu-native = ["wgpu", "pipit-sdl/window", "pipit-sdl/audio"]
 sdl = ["pipit-sdl/full"]
 native = ["sdl"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
+pipit-wgpu = { workspace = true, optional = true, default-features = false }
 pipit-core = { workspace = true }
 pipit-headless = { workspace = true }
 pipit-pshd = { workspace = true }

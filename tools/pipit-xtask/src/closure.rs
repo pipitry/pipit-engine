@@ -132,6 +132,15 @@ pub fn audit<'a>(
     tree: &'a str,
     forbidden: impl Fn(&str, &str) -> bool,
 ) -> Result<BTreeSet<&'a str>> {
+    audit_selection(name, target, tree, false, forbidden)
+}
+fn audit_selection<'a>(
+    name: &str,
+    target: &str,
+    tree: &'a str,
+    alternate: bool,
+    forbidden: impl Fn(&str, &str) -> bool,
+) -> Result<BTreeSet<&'a str>> {
     let mut packages = BTreeSet::new();
     for row in tree.lines().filter(|r| !r.trim().is_empty()) {
         let (pkg, enabled) = row.split_once('|').context("malformed tree row")?;
@@ -144,9 +153,17 @@ pub fn audit<'a>(
             .split_whitespace()
             .nth(1)
             .and_then(|v| v.strip_prefix('v'));
-        let authorized = graphics::row(name, dep, version, enabled)
-            .or_else(|| shader::row(name, dep, version, enabled))
-            .unwrap_or_else(|| !banned(dep));
+        let authorized = if alternate
+            && (graphics::restricted(dep)
+                || shader::restricted(dep)
+                || matches!(dep, "pipit-wgpu" | "hashbrown" | "foldhash"))
+        {
+            graphics::row("pipit-wgpu", dep, version, enabled) == Some(true)
+        } else {
+            graphics::row(name, dep, version, enabled)
+                .or_else(|| shader::row(name, dep, version, enabled))
+                .unwrap_or_else(|| !banned(dep))
+        };
         packages.insert(dep);
         let mobile = matches!(target, ANDROID | IOS);
         ensure!(
@@ -158,6 +175,7 @@ pub fn audit<'a>(
                 && (name == shader::COMPILER || dep != shader::COMPILER)
                 && (dep != "pipit-pshd"
                     || matches!(name, "pipit-pshd" | "pipit-wgpu" | shader::COMPILER)
+                    || alternate && standalone::exact(enabled, "portable")
                     || !(has("encode") || has("portable")))
                 && !(mobile && listed("x11-dl wayland-client", dep)),
             "unexpected {row}"
@@ -171,7 +189,8 @@ pub fn audit<'a>(
 }
 
 pub fn validate(name: &str, flags: &str, target: &str, tree: &str) -> Result<()> {
-    let packages = audit(name, target, tree, |dep, enabled| {
+    let alternate = name == "pipit-full" && (wants(flags, "wgpu") || wants(flags, "wgpu-native"));
+    let packages = audit_selection(name, target, tree, alternate, |dep, enabled| {
         forbidden(name, flags, dep, enabled) || listed("cpal alsa alsa-sys", dep)
     })?;
     platform::required(name, flags, &packages)?;

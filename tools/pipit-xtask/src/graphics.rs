@@ -251,27 +251,36 @@ pub fn lock(entries: &[Value]) -> Result<()> {
     }
     Ok(())
 }
+#[derive(Deserialize)]
+struct Row {
+    name: String,
+    version: String,
+    features: String,
+}
+fn backend_rows() -> &'static [Row] {
+    #[derive(Deserialize)]
+    struct Rows {
+        package: Vec<Row>,
+    }
+    static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
+    let rows = ROWS.get_or_init(|| {
+        toml::from_str::<Rows>(include_str!("../workspace/wgpu-closure.toml"))
+            .map(|d| d.package)
+            .unwrap_or_default()
+    });
+    rows
+}
+pub fn in_backend(name: &str, features: &str) -> bool {
+    backend_rows()
+        .iter()
+        .any(|r| r.name == name && closure::standalone::exact(features, &r.features))
+}
 pub fn row(root: &str, name: &str, version: Option<&str>, features: &str) -> Option<bool> {
     let pin = pins()
         .iter()
         .find(|p| p.name == name && Some(p.version.as_str()) == version);
     if root == OWNER {
-        #[derive(Deserialize)]
-        struct Row {
-            name: String,
-            version: String,
-            features: String,
-        }
-        #[derive(Deserialize)]
-        struct Rows {
-            package: Vec<Row>,
-        }
-        static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
-        let rows = ROWS.get_or_init(|| {
-            toml::from_str::<Rows>(include_str!("../workspace/wgpu-closure.toml"))
-                .map(|d| d.package)
-                .unwrap_or_default()
-        });
+        let rows = backend_rows();
         return Some(
             rows.iter().any(|r| {
                 r.name == name

@@ -279,23 +279,29 @@ fn native_bridges_require_exact_forwarding_even_through_aliases() {
 
 #[test]
 fn flow_is_an_exclusive_opt_in() {
-    let mut p = Package {
-        name: "pipit-engine".into(),
-        ..Default::default()
-    };
-    let mut dep = Dep {
-        name: "pipit-flow".into(),
-        rename: Some("events".into()),
-        ..Default::default()
-    };
-    p.features.insert("flow".into(), vec!["dep:events".into()]);
+    let mut p = workspace_graph()["pipit-engine"].clone();
+    let mut dep = p
+        .dependencies
+        .iter()
+        .find(|d| d.name == "pipit-flow")
+        .unwrap()
+        .clone();
+    assert!(edge(&p, &dep));
+    dep.optional = false;
     assert!(!edge(&p, &dep));
     dep.optional = true;
-    assert!(edge(&p, &dep));
-    for flag in ["flow", "dep:events", "events/default", "events?/default"] {
+    for flag in [
+        "flow",
+        "dep:pipit-flow",
+        "pipit-flow/default",
+        "pipit-flow?/default",
+    ] {
         p.features.insert("hidden".into(), vec![flag.into()]);
         assert!(!edge(&p, &dep), "{flag}");
     }
+    p.features.remove("hidden");
+    dep.rename = Some("events".into());
+    assert!(!edge(&p, &dep));
     let flow = Package {
         name: "pipit-flow".into(),
         ..Default::default()
