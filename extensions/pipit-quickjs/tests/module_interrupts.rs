@@ -188,6 +188,73 @@ fn memory_and_stack_failures_are_terminal_module_errors() -> Result<(), JsError>
     Ok(())
 }
 
+fn pending_pair(first: &str) -> Result<JsRuntime, JsError> {
+    let mut vm = JsRuntime::new(SandboxLimits {
+        memory_bytes: 4 << 20,
+        stack_registers: 512,
+        ..Default::default()
+    })?;
+    vm.mount_module("mod:a", &format!("await 0; {first}"))?;
+    vm.mount_module(
+        "mod:b",
+        "await 0; await 0; globalThis.later = 1; export const read = () => 42;",
+    )?;
+    pending(&mut vm, "mod:a");
+    pending(&mut vm, "mod:b");
+    Ok(vm)
+}
+
+fn assert_fifo_failure(first: &str, error: JsError) -> Result<(), JsError> {
+    for batch in [1, 8] {
+        let mut vm = pending_pair(first)?;
+        // A's rejection reaches its entry before B resumes its second await.
+        let mut result = Ok(0);
+        for _ in 0..(8 / batch) {
+            result = vm.drain_jobs(batch);
+            if result != Ok(batch) {
+                break;
+            }
+        }
+        assert_eq!(result, Err(error.clone()), "batch {batch}");
+        assert_eq!(
+            vm.eval_script("probe", "globalThis.later")?,
+            Value::Undefined,
+            "batch {batch}"
+        );
+        terminal(&mut vm, "mod:a", &error);
+        terminal(&mut vm, "mod:b", &error);
+    }
+    Ok(())
+}
+
+#[test]
+fn memory_rejection_stops_other_waiters_in_any_batch() -> Result<(), JsError> {
+    assert_fifo_failure("new ArrayBuffer(8 * 1024 * 1024);", JsError::MemoryLimit)
+}
+
+#[test]
+fn stack_rejection_stops_other_waiters_in_any_batch() -> Result<(), JsError> {
+    assert_fifo_failure(
+        "function dive() { return dive() + 1; } dive();",
+        JsError::StackOverflow,
+    )
+}
+
+#[test]
+fn ordinary_rejection_keeps_draining_and_allows_new_entries() -> Result<(), JsError> {
+    let mut vm = pending_pair("throw new Error('normal');")?;
+    vm.drain_jobs(8)?;
+    assert!(
+        matches!(vm.eval_module("mod:a"), Err(JsError::Exception { message, .. })
+        if message.contains("normal"))
+    );
+    assert_eq!(vm.eval_script("probe", "globalThis.later")?, Value::Int(1));
+    assert_eq!(vm.call_export("mod:b", "read", &[])?, Value::Int(42));
+    vm.mount_module("mod:new", "export const read = () => 7;")?;
+    assert_eq!(vm.call_export("mod:new", "read", &[])?, Value::Int(7));
+    Ok(())
+}
+
 #[test]
 fn cached_rejection_bounds_utf8_message_and_stack() -> Result<(), JsError> {
     let mut vm = JsRuntime::new(Default::default())?;

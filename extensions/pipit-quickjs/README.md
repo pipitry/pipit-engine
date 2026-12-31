@@ -44,10 +44,17 @@ Create a separate runtime for each trust domain. Modules in one runtime share it
 realm-local `PreparedCall`. Use `call_prepared` with VM values and `string_value`
 for a string key. Use ordinary calls when the binding can change. Fulfilled
 module namespaces stay live; pending modules still require job draining. Mount
-missing static imports and retry loading. A resource interruption during module
-evaluation or FIFO draining fails all pending evaluations and blocks new entries
-and dynamic imports until you rebuild in a fresh realm; settled results, ready
-exports and ordinary scripts remain available unless the realm is poisoned.
+missing static imports and retry loading.
+
+**Discard and rebuild the `JsRealm` after any observed resource failure**
+(`BudgetExceeded`, `Timeout`, `MemoryLimit` or `StackOverflow`). During module
+evaluation or `drain_jobs`, detection stops further FIFO dispatch in that batch.
+The host settles completed entries, marks tracked entries still `Waiting` as
+`Failed` and blocks new `eval_module` and dynamic `import()` requests. This does
+not cancel queued VM continuations or untracked dynamic import promises. With
+`quickjs-oxide 0.6.0`, heap and stack rejections are classified by printed error
+text. Internal OOM in an `execute_async` reaction without a promise capability
+can go unreported, and callbacks nested across runtimes can retain interrupt state.
 
 With `serde`, `json_to_js` builds plain data directly (numbers outside finite f64
 use the captured parser). A host turn shares `interrupt_polls` and `timeout`

@@ -111,11 +111,7 @@ impl JsRuntime {
             .ok_or_else(|| JsError::Host("module promise".into()))?;
         match state.state() {
             PromiseState::Pending => Ok(Evaluation::Waiting(promise.clone())),
-            PromiseState::Rejected => Err(engine::error(
-                self.context.runtime(),
-                name,
-                RuntimeError::Exception(state.result().clone()),
-            )),
+            PromiseState::Rejected => Err(self.rejection_error(name, state.result())),
             PromiseState::Fulfilled => self
                 .namespaces
                 .borrow_mut()
@@ -125,6 +121,30 @@ impl JsRuntime {
         }
     }
 
+    fn rejection_error(&self, name: &str, reason: &Value) -> JsError {
+        engine::error(
+            self.context.runtime(),
+            name,
+            RuntimeError::Exception(reason.clone()),
+        )
+    }
+
+    // Unlike module_state, this probe must not consume fulfilled namespaces.
+    fn has_resource_rejection(&self) -> Result<bool, RuntimeError> {
+        for (name, state) in &self.evaluations {
+            let Evaluation::Waiting(promise) = state else {
+                continue;
+            };
+            if let Some(snapshot) = self.context.promise_snapshot(promise)?
+                && snapshot.state() == PromiseState::Rejected
+                && self.aborts_evaluation(&self.rejection_error(name, snapshot.result()))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Run at most max_jobs FIFO jobs sharing the host poll and time budgets.
     /// A resource interruption fails all still-pending evaluations: Oxide does
     /// not identify the owner of an aborted job.
@@ -132,14 +152,18 @@ impl JsRuntime {
         let result = self.turn("jobs", |cx| {
             let mut ran = 0;
             while ran < max_jobs && !self.services.expired() {
-                let job = cx.runtime().run_pending_job()?;
-                // Oxide 0.6 may discard the result of the reaction that resumed
-                // a synchronous parent. Never enter the next job in that case.
-                if self.services.expired() || self.services.budget_interrupted() || !job.executed()
-                {
+                if !cx.runtime().run_pending_job()?.executed() {
                     break;
                 }
                 ran += 1;
+                // Oxide 0.6 may discard a reaction's error or report a heap/stack
+                // fault only through an entry promise. Check before dispatching again.
+                if self.services.expired()
+                    || self.services.budget_interrupted()
+                    || self.has_resource_rejection()?
+                {
+                    break;
+                }
             }
             Ok(ran)
         });

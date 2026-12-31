@@ -42,12 +42,26 @@ Create a fresh `JsRuntime` per trust domain. Modules in a runtime share permissi
 The host controls virtual time, seeds, logging and registered callbacks. When
 top-level await is pending, run a bounded number of FIFO jobs with `drain_jobs`
 and retry. Missing static imports can be mounted before retrying a failed load.
-Oxide shares dependencies and does not report job ownership. A resource
-interruption during module evaluation or job draining fails pending evaluations
-and blocks new entries and dynamic imports until you rebuild in a fresh realm;
-settled results, ready exports and ordinary scripts remain available unless the
-realm is poisoned. Cached module diagnostics keep at most 4096 UTF-8 bytes per
-field. Do not block or reenter the VM from a buffer callback. Interrupts are
+Cached module diagnostics keep at most 4096 UTF-8 bytes per field.
+
+Oxide shares dependencies and does not report job ownership. `drain_jobs` checks
+tracked entry promises after each job. An ordinary rejection does not stop other
+jobs. On detecting a resource failure during evaluation or draining, the host
+stops dispatching jobs in that batch, preserves settled results and changes all
+tracked entries still `Waiting` to `Failed`. It blocks new `eval_module` entries
+and dynamic `import()` requests. Closing the loader does not cancel queued
+module continuations or untracked dynamic import promises. Draining again can
+run code with side effects even for an entry the host has marked `Failed`.
+
+**Discard and rebuild the `JsRealm` after observing `BudgetExceeded`, `Timeout`,
+`MemoryLimit` or `StackOverflow`.** Detection has limits in `quickjs-oxide 0.6.0`:
+heap and stack failures delivered as promise rejections are classified by printed
+error text, which scripts can imitate or change. An internal OOM in `execute_async`
+can be lost when the calling reaction has no promise capability. A callback that
+enters another runtime can also encounter stale interrupt state: Oxide clears it
+only on the outermost entry on the thread.
+
+Do not block or reenter the VM from a buffer callback. Interrupts are
 checked at safe points, not on every instruction. A VM budget does not cap host
 allocations, native callbacks, compiler scratch memory or process RSS. If you
 need hard isolation, run scripts in a separately constrained process.
