@@ -10,7 +10,7 @@ pub const CASES: &[(&str, &[&str])] = &[
     ("pipit-2d", &["", "default", "sdl", "default,sdl"]),
 ];
 
-const BASE: &str = "pipit-core pipit-headless pipit-ecs pipit-sdl pipit-pshd";
+const BASE: &str = "pipit-core pipit-headless pipit-ecs pipit-sdl pipit-gpu pipit-pshd";
 const POD: &str = "bytemuck bytemuck_derive proc-macro2 quote syn unicode-ident";
 const BUILD: &str = "cc find-msvc-tools shlex";
 
@@ -37,14 +37,14 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
     let allowed = match name {
         "pipit-full" => match dep {
             "pipit-sdl" => exact(enabled, if sdl { "audio,full,gpu,window" } else { "" }),
-            "pipit-pshd" => exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => exact(enabled, ""),
             _ => dep == name || listed(BASE, dep) || sdl && listed(BUILD, dep),
         },
         "pipit-engine" => match dep {
             "pipit-flow" => wants(flags, "flow"),
             _ if wants(flags, "flow") && listed(SERDE, dep) => true,
             "pipit-sdl" => exact(enabled, if sdl { "audio,full,gpu,window" } else { "" }),
-            "pipit-pshd" => exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => exact(enabled, ""),
             "pipit-2d" => exact(enabled, if sdl { "sdl" } else { "" }),
             "pipit-engine" => !has("bevy-compat") && !has("gpu") && !has("headless"),
             _ => listed(BASE, dep) || listed(POD, dep) || sdl && listed(BUILD, dep),
@@ -52,7 +52,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
         "pipit-2d" if matches!(flags, "" | "default" | "sdl" | "default,sdl") => match dep {
             "pipit-2d" => exact(enabled, flags),
             "pipit-sdl" => sdl && exact(enabled, "gpu,window"),
-            "pipit-pshd" => sdl && exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => sdl && exact(enabled, ""),
             _ => listed(POD, dep) || sdl && listed(BUILD, dep),
         },
         _ => return None,
@@ -64,7 +64,7 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
     let sdl = devices(flags);
     let mut required = vec![];
     match name {
-        "pipit-2d" if sdl => required.push("pipit-sdl pipit-pshd"),
+        "pipit-2d" if sdl => required.push("pipit-sdl pipit-gpu pipit-pshd"),
         "pipit-full" => required.push(BASE),
         "pipit-engine" => required.extend([BASE, "pipit-2d"]),
         _ => return Ok(()),

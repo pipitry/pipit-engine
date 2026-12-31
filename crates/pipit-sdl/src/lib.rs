@@ -2,15 +2,17 @@
 
 mod allocation_probe;
 pub mod audio;
-mod compute;
-pub use compute::{BufferRange, ComputeBinding, ComputeDispatch, ComputeKernel, Resource};
+pub use pipit_gpu::Error;
+pub use pipit_gpu::{BufferRange, ComputeBinding, ComputeDispatch, ComputeKernel, Resource};
 pub mod graphics;
 pub mod platform;
 #[cfg(any(feature = "gpu", feature = "audio", feature = "window"))]
 mod sdl;
 pub mod window;
 
-use pipit_pshd::{Binding, Format, Kind, Layout, Payload, Shader, Stage};
+#[cfg(feature = "gpu")]
+use pipit_pshd::Stage;
+use pipit_pshd::{Binding, Format, Kind, Layout, Payload};
 
 #[cfg(feature = "gpu")]
 mod native;
@@ -20,44 +22,18 @@ mod ring;
 #[cfg(feature = "gpu")]
 pub use native::Offscreen;
 #[cfg(any(feature = "gpu", test))]
-pub use ring::{Receipt, Stats};
+pub use pipit_gpu::Receipt;
+#[cfg(any(feature = "gpu", test))]
+pub use ring::Stats;
 
 /// One input and one output float4 per invocation, in X order.
 pub type Element = [f32; 4];
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Error {
-    Shader(&'static str),
-    Graphics(&'static str),
-    InvalidLimits,
-    InvalidDispatch,
-    Full,
-    RecoveryRequired,
-    Driver {
-        operation: &'static str,
-        detail: String,
-    },
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Shader(reason) | Self::Graphics(reason) => f.write_str(reason),
-            Self::InvalidLimits => f.write_str("invalid ring depth or buffer capacity"),
-            Self::InvalidDispatch => f.write_str("expected whole workgroups within capacity"),
-            Self::Full => f.write_str("read an outstanding frame before submitting again"),
-            Self::RecoveryRequired => f.write_str("recover the device before submitting again"),
-            Self::Driver { operation, detail } => write!(f, "{operation}: {detail}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
 
 /// A trusted offline package matched against the pipeline author's independent ABI.
 #[derive(Debug)]
 pub struct Kernel<'a>(ComputeKernel<'a>);
 
+#[cfg(feature = "gpu")]
 const FORMATS: [Format; 3] = [Format::SpirV, Format::Msl, Format::Dxil];
 
 impl<'a> Kernel<'a> {

@@ -293,7 +293,7 @@ mod tests {
     use super::*;
     #[test]
     fn closure_rejects_feature_unification() {
-        let headless = "pipit-engine v0|default\npipit-2d v0|\npipit-core v0|\npipit-headless v0|\npipit-ecs v0|\npipit-pshd v0|\npipit-sdl v0|";
+        let headless = "pipit-engine v0|default\npipit-2d v0|\npipit-core v0|\npipit-headless v0|\npipit-ecs v0|\npipit-pshd v0|\npipit-gpu v0|\npipit-sdl v0|";
         validate("pipit-engine", "default", "", headless).unwrap();
         for dep in [
             "wgpu",

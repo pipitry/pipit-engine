@@ -66,7 +66,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
             }
             // Cargo appends (*) for repeated packages, not a feature.
             "pipit-sdl" => sdl && matches!(enabled, "gpu" | "gpu (*)"),
-            "pipit-pshd" => sdl && !has("encode"),
+            "pipit-gpu" | "pipit-pshd" => sdl && exact(enabled, ""),
             _ => {
                 listed(UI, dep)
                     || listed(POD, dep)
@@ -76,7 +76,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
         },
         "pipit-audio" => match dep {
             "pipit-audio" => exact(enabled, flags),
-            "pipit-pshd" => exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => exact(enabled, ""),
             "pipit-sdl" => exact(enabled, if sdl { "audio" } else { "" }),
             "lewton" => vorbis && exact(enabled, "default,ogg"),
             "ogg" => vorbis && exact(enabled, ""),
@@ -108,7 +108,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
         }
         "pipit-particles" => match dep {
             "pipit-sdl" => sdl && exact(enabled, "gpu"),
-            "pipit-pshd" => sdl && exact(enabled, ""),
+            "pipit-gpu" | "pipit-pshd" => sdl && exact(enabled, ""),
             "image" => exact(enabled, "png"),
             _ if dep == name => exact(enabled, flags),
             _ => {
@@ -137,11 +137,11 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
         "pipit-ui" => {
             required.push("pipit-css pipit-ui-macros");
             if wants(flags, "sdl") {
-                required.push("pipit-sdl pipit-pshd");
+                required.push("pipit-sdl pipit-gpu pipit-pshd");
             }
         }
-        "pipit-audio" => required.push("pipit-sdl pipit-pshd"),
-        "pipit-particles" if wants(flags, "sdl") => required.push("pipit-sdl pipit-pshd"),
+        "pipit-audio" => required.push("pipit-sdl pipit-gpu pipit-pshd"),
+        "pipit-particles" if wants(flags, "sdl") => required.push("pipit-sdl pipit-gpu pipit-pshd"),
         "pipit-addressables" => {
             if wants(flags, "build") {
                 required.push("basis-universal basis-universal-sys cc");

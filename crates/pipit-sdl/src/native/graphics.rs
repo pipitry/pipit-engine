@@ -8,14 +8,15 @@ mod present;
 mod table;
 #[cfg(test)]
 mod tests;
+mod traits;
 mod transfer;
 
-pub use custom::{CustomPipelineId, RenderTargets};
-pub use dispatch::{ComputePipelineId, WriteTextureFormat};
+use super::NativeBackend;
+use crate::graphics::{ComputePipelineId, GpuBufferId, GpuTextureId, WriteTextureFormat};
 pub use pass::{Draw, Input, RenderPass};
+use pipit_gpu::{DeviceId, DeviceIdentity, DeviceToken, check_uniforms};
 #[cfg(feature = "window")]
 pub use present::ClaimedWindow;
-pub use table::{GpuBufferId, GpuSamplerId, GpuTextureId};
 pub use transfer::Frame;
 
 use super::{Device, Owned, ffi, flag, shader_code};
@@ -26,7 +27,7 @@ use crate::graphics::{
     state::{Image, Stream},
 };
 use crate::{ComputeKernel, Error, FORMATS, Format, Kind, Layout, Payload, Stage};
-use std::{marker::PhantomData, rc::Rc};
+use std::marker::PhantomData;
 
 type Brand<'id> = PhantomData<fn(&'id ()) -> &'id ()>;
 
@@ -44,26 +45,37 @@ type Brand<'id> = PhantomData<fn(&'id ()) -> &'id ()>;
 ///     a.read_pixels(foreign, &mut [0;4])
 /// }
 /// ```
+///
+/// The generic entry point mints a separate brand even for identical device types.
+/// ```compile_fail,E0521
+/// use pipit_gpu::{Error, GpuDevice};
+/// use pipit_sdl::graphics::GraphicsDevice;
+/// fn exchange<'id>(a: &mut GraphicsDevice<'id>, b: &mut GraphicsDevice<'id>) -> Result<(), Error> {
+///     let _ = GpuDevice::frame(a, |fa| {
+///         let _ = GpuDevice::frame(b, |fb| { std::mem::swap(fa, fb); Ok(()) })?;
+///         Ok(())
+///     })?;
+///     Ok(())
+/// }
+/// ```
+///
+/// ```compile_fail,E0521
+/// use pipit_gpu::{Error, GpuDevice};
+/// use pipit_sdl::graphics::GraphicsDevice;
+/// fn escape(d: &mut GraphicsDevice<'_>) -> Result<(), Error> {
+///     let mut saved = None;
+///     let _ = GpuDevice::frame(d, |f| { saved = Some(f); Ok(()) })?;
+///     drop(saved);
+///     Ok(())
+/// }
+/// ```
 pub struct GraphicsDevice<'id> {
-    queue: Queue<Rc<Device>>,
+    queue: Queue<NativeBackend>,
+    token: DeviceToken,
     resources: table::Resources<'id>,
     format: Format,
     driver: String,
     brand: Brand<'id>,
-}
-
-/// Opaque, non-owning session identity for caches of unbranded table handles.
-/// A weak reference prevents address reuse without keeping the GPU alive.
-pub struct DeviceId(std::rc::Weak<Device>);
-
-impl DeviceId {
-    pub fn check(&self, gpu: &GraphicsDevice<'_>) -> Result<(), Error> {
-        if self.0.ptr_eq(&Rc::downgrade(&gpu.queue.backend)) {
-            Ok(())
-        } else {
-            Err(Error::Graphics("foreign graphics device"))
-        }
-    }
 }
 
 pub struct GraphicsPipeline<'id> {
@@ -176,7 +188,8 @@ impl GraphicsDevice<'_> {
             .find(|&f| mask & supported & flag(f) != 0)
             .ok_or(Error::Shader("no compatible GPU shader format"))?;
         run(&mut GraphicsDevice {
-            queue: Queue::new(device, baseline, max_bytes)?,
+            queue: Queue::new(NativeBackend(device), baseline, max_bytes)?,
+            token: DeviceToken::default(),
             resources: table::Resources::default(),
             format,
             driver,
@@ -187,11 +200,14 @@ impl GraphicsDevice<'_> {
     pub fn format(&self) -> Format {
         self.format
     }
+    pub fn formats(&self) -> &[Format] {
+        std::slice::from_ref(&self.format)
+    }
     pub fn driver(&self) -> &str {
         &self.driver
     }
     pub fn identity(&self) -> DeviceId {
-        DeviceId(Rc::downgrade(&self.queue.backend))
+        self.token.identity()
     }
     /// Pad without changing whether a slice fits the baseline or frame limit.
     pub fn padded_upload(&self, bytes: u32) -> Result<u32, Error> {
@@ -398,15 +414,4 @@ impl<'id> GraphicsDevice<'id> {
             _brand: self.brand,
         })
     }
-}
-
-fn check_uniforms(layout: &Layout) -> Result<(), Error> {
-    if layout
-        .bindings()
-        .iter()
-        .any(|b| b.kind == Kind::Uniform && b.bytes > 16384)
-    {
-        return Err(Error::Shader("uniform exceeds 16 KiB"));
-    }
-    Ok(())
 }

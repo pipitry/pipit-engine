@@ -44,7 +44,9 @@ to another device. Use `with_compute` for a compute-only session.
   padding. The host is responsible for shader index bounds.
 - Four-sample color needs a matching single-sample resolve target. Sample or
   capture only the resolved color. With reversed depth use `GreaterEqual` and
-  clear to zero. Keep transparent draws from writing depth.
+  clear to zero. Keep transparent draws from writing depth. Clip-space depth
+  must satisfy `0 <= z <= w` even when testing is disabled. Geometry beyond
+  either plane is clipped, not clamped to the nearest plane.
 
 ## Submission and recovery
 

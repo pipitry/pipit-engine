@@ -1,13 +1,13 @@
 //! Exercise the real resource tables, frame and queue against a recording ABI.
 use super::*;
 use crate::graphics::{
-    CustomDrawPass, DepthLoad, DrawStream, IndexFormat, IndexStream, LoadOp, Rect, StageSpec,
-    tests::Fault,
+    CustomDrawPass, DepthLoad, DrawStream, IndexFormat, IndexStream, LoadOp, Rect, RenderTargets,
+    StageSpec, tests::Fault,
 };
 use crate::{Binding, ComputeBinding, ComputeDispatch, Receipt, Resource};
 use TextureFormat::*;
 use pipit_pshd::Shader;
-use std::ptr::NonNull;
+use std::{ptr::NonNull, rc::Rc};
 
 const STORAGE: TextureDesc = TextureDesc {
     size: [2; 2],
@@ -23,7 +23,8 @@ fn gpu() -> GraphicsDevice<'static> {
         handle: NonNull::dangling(),
     });
     GraphicsDevice {
-        queue: Queue::new(driver, 1024, 1024).unwrap(),
+        queue: Queue::new(NativeBackend(driver), 1024, 1024).unwrap(),
+        token: DeviceToken::default(),
         resources: table::Resources::default(),
         format: Format::SpirV,
         driver: "recording".into(),
@@ -261,22 +262,26 @@ enum Rejection {
     Begin,
 }
 
-fn rejected_render(reason: Rejection) {
-    let mut gpu = gpu();
-    let [v, f] = ["triangle", "read"].map(fixture);
-    let [v, f] = [&v, &f].map(|code| Shader::from_bytes(code).unwrap());
-    let program = Program {
+fn rejection_program<'a>(v: &'a Shader<'a>, f: &'a Shader<'a>) -> Program<'a> {
+    Program {
         vertex: StageSpec {
-            shader: &v,
+            shader: v,
             entry: "position",
             layout: v.layout(),
         },
         fragment: StageSpec {
-            shader: &f,
+            shader: f,
             entry: "readInk",
             layout: f.layout(),
         },
-    };
+    }
+}
+
+fn rejected_render(reason: Rejection) {
+    let mut gpu = gpu();
+    let [v, f] = ["triangle", "read"].map(fixture);
+    let [v, f] = [&v, &f].map(|code| Shader::from_bytes(code).unwrap());
+    let program = rejection_program(&v, &f);
     let pipe = gpu
         .custom_pipeline(
             &program,
@@ -512,6 +517,31 @@ fn download_slots_follow_journal_and_fence_not_just_serial() {
     assert_eq!(gpu.stats().download_maps, 1);
     gpu.release_readback(slot).unwrap();
     assert!(gpu.map_readback(slot, &mut [0]).is_err());
+}
+
+#[test]
+fn generic_readback_wait_matches_poll_after_fence() -> Result<(), Error> {
+    use pipit_gpu::{GpuDevice, GpuFrame};
+    let mut device = gpu();
+    let other = gpu();
+    assert!(device.identity().check(&other).is_err());
+    assert_eq!(GpuDevice::formats(&device), &[device.format()]);
+    let buffer = GpuDevice::gpu_buffer(&mut device, BufferKind::Storage, 16)?;
+    let slot = device.reserve_readback(16)?;
+    let mut waited = [0; 16];
+    assert_eq!(device.map_readback_wait(slot, &mut waited), Err(UNDEFINED));
+    let _ = GpuDevice::frame(&mut device, |f| {
+        f.write_buffer(buffer, 0, &[7; 16])?;
+        f.download_buffer(buffer.range(), slot)
+    })?;
+    GpuDevice::map_readback_wait(&mut device, slot, &mut waited)?;
+    let mut polled = [0; 16];
+    assert!(device.map_readback(slot, &mut polled)?);
+    assert_eq!(waited, polled);
+    assert_eq!(device.stats().download_maps, 2);
+    device.release_readback(slot)?;
+    assert!(device.map_readback_wait(slot, &mut waited).is_err());
+    Ok(())
 }
 
 #[test]

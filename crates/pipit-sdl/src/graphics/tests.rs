@@ -1,7 +1,7 @@
 use super::queue::{Backend, Direction, Queue};
 use super::state::{Image, Stream, draw_range};
 use super::*;
-use crate::Receipt;
+use crate::{Error, Receipt};
 use std::{cell::Cell, rc::Rc};
 
 mod transfers;
@@ -146,7 +146,15 @@ impl Trace {
         Handle(self.clone())
     }
 }
-impl Backend for Rc<Trace> {
+#[derive(Clone, Default)]
+struct Recorder(Rc<Trace>);
+impl std::ops::Deref for Recorder {
+    type Target = Rc<Trace>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl Backend for Recorder {
     type Command = Handle;
     type Fence = Handle;
     type Set = [Handle; 2];
@@ -178,12 +186,15 @@ impl Backend for Rc<Trace> {
     }
 }
 
-fn setup(bytes: u32) -> (Queue<Rc<Trace>>, Rc<Trace>) {
+fn setup(bytes: u32) -> (Queue<Recorder>, Rc<Trace>) {
     let trace = Rc::<Trace>::default();
-    (Queue::new(trace.clone(), bytes, bytes).unwrap(), trace)
+    (
+        Queue::new(Recorder(trace.clone()), bytes, bytes).unwrap(),
+        trace,
+    )
 }
 
-fn record(q: &mut Queue<Rc<Trace>>, img: &mut Image, fault: Fault) -> Result<Receipt, Error> {
+fn record(q: &mut Queue<Recorder>, img: &mut Image, fault: Fault) -> Result<Receipt, Error> {
     let trace = q.backend.clone();
     trace.fault.set(fault);
     let mut tx = q.begin()?;

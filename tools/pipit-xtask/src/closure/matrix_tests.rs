@@ -122,7 +122,7 @@ fn platform_models_and_bridges_have_exact_closures() {
                     ("pipit-sdl", "all") => "audio,default,window,full,gpu",
                     _ => subsystem,
                 };
-                good += &format!("\npipit-sdl v0|{device}");
+                good += &format!("\npipit-sdl v0|{device}\npipit-gpu v0|");
                 if name != "pipit-sdl" {
                     good += &format!("\n{name} v0|{flag}");
                 }
@@ -148,13 +148,14 @@ fn platform_models_and_bridges_have_exact_closures() {
 
 #[test]
 fn wrong_subsystem_or_runtime_encoder_is_rejected_at_its_row() {
-    let base = "pipit-window v0|sdl\npipit-sdl v0|window\npipit-pshd v0|\ncc v1|";
+    let base = "pipit-window v0|sdl\npipit-sdl v0|window\npipit-pshd v0|\npipit-gpu v0|\ncc v1|";
     let check = |tree: &str| validate("pipit-window", "sdl", "all", tree);
     assert!(check(base).is_ok());
     for row in [
         "pipit-sdl v0|audio",
         "pipit-sdl v0|window,gpu",
         "pipit-sdl v0|window,unexpected",
+        "pipit-gpu v0|default",
         "pipit-pshd v0|default",
         "pipit-pshd v0|encode",
     ] {

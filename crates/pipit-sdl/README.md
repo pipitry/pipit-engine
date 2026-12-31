@@ -25,6 +25,13 @@ pipit-sdl = "0.1"
 | `window` | Native windows, event polling and platform integration. |
 | `full` | `gpu`, `audio` and `window` together. |
 
+## Graphics contracts
+
+The [shared GPU contracts](https://docs.rs/pipit-gpu) remain available through
+this crate's original paths. With `gpu`, `GraphicsDevice` implements `GpuDevice`;
+adding `window` also enables `PresentDevice` for a claimed window. The original
+branded SDL resource and render pass methods remain available on `Frame`.
+
 ## Mix into memory without a device
 
 ```rust

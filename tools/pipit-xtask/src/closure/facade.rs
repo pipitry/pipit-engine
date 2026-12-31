@@ -44,6 +44,7 @@ fn validate(flags: &str, rows: &str) -> Result<()> {
         "pipit-ecs",
         "pipit-sdl",
         "pipit-pshd",
+        "pipit-gpu",
         "pipit-2d",
     ]);
     for name in ["pipit-window", "pipit-flow", "pipit-playback", "pipit-full"] {
@@ -96,7 +97,7 @@ fn validate(flags: &str, rows: &str) -> Result<()> {
 
 #[test]
 fn single_extension_does_not_activate_its_peers_or_devices() {
-    let rows = "pipit-engine v0|mod\npipit-core v0|\npipit-headless v0|\npipit-ecs v0|\npipit-sdl v0|\npipit-pshd v0|\npipit-2d v0|\npipit-mod v0|\npipit-quickjs v0|";
+    let rows = "pipit-engine v0|mod\npipit-core v0|\npipit-headless v0|\npipit-ecs v0|\npipit-sdl v0|\npipit-pshd v0|\npipit-gpu v0|\npipit-2d v0|\npipit-mod v0|\npipit-quickjs v0|";
     validate("mod", rows).unwrap();
     for extra in [
         "pipit-audio v0|",

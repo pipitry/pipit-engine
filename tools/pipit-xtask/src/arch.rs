@@ -141,7 +141,8 @@ fn lower(owner: &str) -> &'static str {
     match owner {
         "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl",
         "pipit-2d" => "pipit-core pipit-sdl",
-        "pipit-gpu" | "pipit-sdl" | "pipit-shaderc" => "pipit-pshd",
+        "pipit-gpu" | "pipit-shaderc" => "pipit-pshd",
+        "pipit-sdl" => "pipit-gpu pipit-pshd",
         "pipit-window" => "pipit-sdl",
         "pipit-headless" => "pipit-core pipit-ecs",
 
@@ -228,12 +229,13 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
                     .all(|f| d.features.iter().any(|s| s == f))
                 && d.forwarded(p).next().is_none();
         }
-        "pipit-2d" if n == "pipit-pshd" => return false,
+        "pipit-2d" if listed("pipit-pshd pipit-gpu", n) => return false,
         "pipit-pshd" => return false,
         "pipit-gpu" => return n == "pipit-pshd" && transition::contract_edge(p, d),
         "pipit-shaderc" => return d.kind.is_none() && listed("pipit-pshd serde_json", n),
         "pipit-sdl" => {
             return match n {
+                "pipit-gpu" => transition::contract_edge(p, d),
                 "pipit-pshd" => {
                     d.kind.is_none()
                         && !d.optional

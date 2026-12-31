@@ -22,14 +22,6 @@
 1 | Invariant: change clock exhausted. | crates/pipit-ecs/src/world.rs | self.tick.0 = self.tick.0.checked_add(1).expect("change clock exhausted");
 1 | Invariant: component column. | crates/pipit-ecs/src/world.rs | .expect("component column");
 1 | Invariant: accumulate funded every pass. | crates/pipit-headless/src/runner.rs | credit = clock::consume(credit).expect("accumulate funded every pass");
-1 | Invariant: acquired command. | crates/pipit-sdl/src/graphics/queue.rs | self.cmd.as_mut().expect("acquired command"),
-1 | Invariant: dirty frame. | crates/pipit-sdl/src/native/graphics/present.rs | let src = source.expect("dirty frame");
-1 | Invariant: owned reservation. | crates/pipit-sdl/src/ring.rs | .recycle(self.reserved.take().expect("owned reservation"));
-1 | Invariant: front still owned. | crates/pipit-sdl/src/ring.rs | let completed = self.queue.pop_front().expect("front still owned");
-1 | Invariant: recording. | crates/pipit-sdl/src/ring.rs | self.command.as_mut().expect("recording"),
-1 | Invariant: reserved. | crates/pipit-sdl/src/ring.rs | ring.reserved.as_mut().expect("reserved"),
-1 | Invariant: recording. | crates/pipit-sdl/src/ring.rs | let fence = ring.gpu.submit(self.command.take().expect("recording"))?;
-1 | Invariant: reserved. | crates/pipit-sdl/src/ring.rs | buffers: ring.reserved.take().expect("reserved"),
 1 | Only complete UTF-8 scalars enter the input buffer. | crates/pipit-window/src/input.rs | str::from_utf8(&self.bytes[..self.len]).unwrap()
 1 | Key labels contain only ASCII digits and prefixes. | crates/pipit-window/src/input/codes.rs | str::from_utf8(&NAMES[id as usize][5 - digits..]).unwrap()
 1 | Invariant: preparation generations exhausted. | extensions/pipit-addressables/src/readiness.rs | .expect("preparation generations exhausted"),

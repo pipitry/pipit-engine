@@ -52,10 +52,13 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
     let has = |f: &str| enabled.split([',', ' ']).any(|x| x == f);
     let native = subsystems(name, flags)?;
     let allowed = match dep {
-        "pipit-gpu" => {
-            name == "pipit-gpu"
-                && standalone::exact(enabled, if flags.is_empty() { "" } else { "default" })
-        }
+        "pipit-gpu" => match name {
+            "pipit-gpu" => {
+                standalone::exact(enabled, if flags.is_empty() { "" } else { "default" })
+            }
+            "pipit-window" | "pipit-sdl" => standalone::exact(enabled, ""),
+            _ => false,
+        },
         "pipit-pshd" => standalone::exact(
             enabled,
             match (name, flags) {
@@ -92,7 +95,11 @@ pub(super) fn required(name: &str, flags: &str, packages: &BTreeSet<&str>) -> Re
             packages.contains("pipit-pshd"),
             "{name}: missing shader format"
         );
-        if matches!(name, "pipit-window") {
+        if matches!(name, "pipit-window" | "pipit-sdl") {
+            ensure!(
+                packages.contains("pipit-gpu"),
+                "{name}: missing graphics contract"
+            );
             ensure!(packages.contains("pipit-sdl"), "{name}: missing SDL model");
         }
         if !native.is_empty() {

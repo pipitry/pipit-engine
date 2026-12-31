@@ -1,48 +1,16 @@
 //! Lower borrowed PSHD bindings once per pass, never once per invocation.
 use super::{
-    BufferKind, Frame, GraphicsDevice, Owned, SampleCount, TextureFormat, TextureUsage,
+    BufferKind, ComputePipelineId, Frame, GraphicsDevice, Owned, WriteTextureFormat,
     check_uniforms, ffi, table::Resources,
 };
 use crate::graphics::state::Contents;
 use crate::sdl::success;
-use crate::{ComputeBinding, ComputeDispatch, ComputeKernel, Error, Kind, Layout, Resource};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComputePipelineId(u32);
-
-/// Host ABI for a typed storage image. `slot` is local to `Kind::WriteTexture`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WriteTextureFormat {
-    pub slot: u32,
-    pub format: TextureFormat,
-}
-
-type Formats = [Option<TextureFormat>; 8];
-
-fn write_formats(layout: &Layout, declarations: &[WriteTextureFormat]) -> Result<Formats, Error> {
-    // PSHD guarantees dense, zero-based slots within each kind.
-    let count = layout.count(Kind::WriteTexture);
-    let mut formats = [None; 8];
-    for &WriteTextureFormat { slot, format } in declarations {
-        if slot >= count {
-            return Err(Error::Shader("unknown write texture slot"));
-        }
-        if !format.supports_storage() {
-            return Err(Error::Shader("unsupported write texture format"));
-        }
-        if formats[slot as usize].replace(format).is_some() {
-            return Err(Error::Shader("duplicate write texture slot"));
-        }
-    }
-    if declarations.len() != count as usize {
-        return Err(Error::Shader("missing write texture format"));
-    }
-    Ok(formats)
-}
+use crate::{ComputeBinding, ComputeDispatch, ComputeKernel, Error, Layout, Resource};
+use pipit_gpu::{Formats, check_bindings, write_formats};
 
 #[test]
 fn only_write_texture_slots_accept_declarations() {
-    use crate::{Binding, Stage};
+    use crate::{Binding, Kind, Stage, graphics::TextureFormat};
     let mut bindings = vec![Binding {
         kind: Kind::ReadTexture,
         slot: 0,
@@ -95,16 +63,15 @@ impl GraphicsDevice<'_> {
         check_uniforms(layout)?;
         let payload = kernel.select(&[self.format])?;
         let handle = self.queue.backend.pipeline(payload, layout)?;
-        let key = self.resources.compute.insert(Compute {
+        self.resources.compute.insert_compute(Compute {
             handle,
             layout: layout.clone(),
             formats,
-        })?;
-        Ok(ComputePipelineId(key))
+        })
     }
 
     pub fn release_compute_pipeline(&mut self, id: ComputePipelineId) -> Result<(), Error> {
-        self.resources.compute.release(id.0)
+        self.resources.compute.release(id.key())
     }
 }
 
@@ -118,7 +85,7 @@ impl Frame<'_, '_> {
     ) -> Result<(), Error> {
         self.end_pass();
         self.tx.step(|tx| {
-            let kernel = self.resources.compute.get(id.0)?;
+            let kernel = self.resources.compute.get(id.key())?;
             dispatch.validate_grid(&kernel.layout)?;
             let mut writes = PendingWrites {
                 formats: &kernel.formats,
@@ -161,7 +128,7 @@ impl Resources<'_> {
         mut writes: Option<&mut PendingWrites<'r>>,
     ) -> Result<ffi::Bindings, Error> {
         use Resource::*;
-        crate::compute::check_bindings(layout, bindings)?;
+        check_bindings(layout, bindings)?;
         let mut out = ffi::Bindings::default();
         for (abi, bound) in layout.bindings().iter().zip(bindings) {
             let i = abi.slot as usize;
@@ -194,35 +161,19 @@ impl Resources<'_> {
                 }
                 Sampled { texture: key, .. } | ReadTexture(key) | WriteTexture(key) => {
                     let image = self.textures.get(key)?;
-                    if targets.contains(&key) {
-                        return Err(Error::Graphics("attachment feedback loop"));
-                    }
+                    let format = writes
+                        .as_ref()
+                        .and_then(|w| w.formats.get(i).copied().flatten());
+                    image.binding(bound.resource, targets, format)?;
                     if let Sampled { sampler, .. } = bound.resource {
-                        if image.desc.samples != SampleCount::One
-                            || !matches!(
-                                image.desc.usage,
-                                TextureUsage::Sampled
-                                    | TextureUsage::Color
-                                    | TextureUsage::Mipmapped
-                            )
-                        {
-                            return Err(Error::Graphics("expected sampleable texture"));
-                        }
-                        image.contents.value()?;
                         out.sampled[i] = image.handle.raw();
                         out.samplers[i] = self.samplers.get(sampler)?.handle.raw();
-                    } else if image.desc.usage != TextureUsage::Storage {
-                        return Err(Error::Graphics("expected storage texture"));
                     } else if matches!(bound.resource, ReadTexture(_)) {
-                        image.contents.value()?;
                         out.textures[i] = image.handle.raw();
                     } else {
                         let pending = writes
                             .as_mut()
                             .ok_or(Error::Shader("graphics cannot write storage"))?;
-                        if pending.formats[i] != Some(image.desc.format) {
-                            return Err(Error::Graphics("write texture format mismatch"));
-                        }
                         pending.images[i] = Some(&image.contents);
                         out.write_textures[i] = image.handle.raw();
                     }

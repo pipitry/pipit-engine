@@ -27,6 +27,7 @@ window = ["dep:cc"]
 full = ["gpu", "audio", "window"]
 
 [dependencies]
+pipit-gpu = { workspace = true }
 pipit-pshd = { workspace = true }
 
 [build-dependencies]

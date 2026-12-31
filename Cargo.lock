@@ -839,6 +839,7 @@ name = "pipit-sdl"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "pipit-gpu",
  "pipit-pshd",
 ]
 
