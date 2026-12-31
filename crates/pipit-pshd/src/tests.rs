@@ -60,7 +60,7 @@ fn rejects_every_truncation_version_and_corruption() {
     for end in 0..bytes.len() {
         assert!(Shader::from_bytes(&bytes[..end]).is_err(), "{end}");
     }
-    bytes[7] = b'2';
+    bytes[7] = b'3';
     assert_eq!(
         Shader::from_bytes(&bytes).unwrap_err(),
         "unknown shader magic/version"
@@ -73,6 +73,34 @@ fn rejects_every_truncation_version_and_corruption() {
     );
     bytes.push(0);
     assert!(Shader::from_bytes(&bytes).is_err());
+}
+
+#[test]
+fn wgsl_version_and_terminators() {
+    assert!(package().starts_with(MAGIC));
+    let text = b"@fragment fn pipit_main() {}";
+    let mut bytes = encode(
+        "shade",
+        &fragment(),
+        &[(Format::Wgsl, text), (Format::Msl, MSL)],
+    )
+    .unwrap();
+    assert!(bytes.starts_with(MAGIC_V2));
+    let shader = Shader::from_bytes(&bytes).unwrap();
+    let p = shader
+        .select("shade", &fragment(), &[Format::Wgsl])
+        .unwrap();
+    assert_eq!((p.entry, p.code), (CROSS_ENTRY, text.as_slice()));
+    assert_eq!(shader.payloads()[0].code, MSL);
+    bytes[..8].copy_from_slice(MAGIC);
+    // Directory refusal must precede the checksum check.
+    assert_eq!(
+        Shader::from_bytes(&bytes).unwrap_err(),
+        "unknown payload format"
+    );
+    for bad in [b"".as_slice(), b"\xff", b"a\0b", b"a\0"] {
+        assert!(encode("shade", &fragment(), &[(Format::Wgsl, bad)]).is_err());
+    }
 }
 
 #[test]
@@ -110,26 +138,67 @@ fn rejects_duplicate_variants_wrong_tags_and_bad_names() {
     assert!(encode("shade", &layout, &[(Format::Msl, &MSL[..MSL.len() - 1])]).is_err());
 }
 
-#[test]
-fn dxil_program_must_cover_exactly_the_declared_words() {
+fn dxil(extra: u32, bitcode_size: u32) -> Vec<u8> {
     // One fragment part: 6 header words and the bitcode magic. The outer
     // lengths include any extra bytes, but SizeInUint32 stays at seven.
-    let check = |extra: u32, bitcode_size: u32| {
-        let mut code = b"DXBC".to_vec();
-        code.resize(24, 0);
-        code.extend([72 + extra, 1, 36].map(u32::to_le_bytes).as_flattened());
-        code.extend(b"DXIL");
-        code.extend([28 + extra, 0x60, 7].map(u32::to_le_bytes).as_flattened());
-        code.extend(b"DXIL");
-        code.extend(
-            [0x100, 16, bitcode_size]
-                .map(u32::to_le_bytes)
-                .as_flattened(),
-        );
-        code.extend(b"BC\xc0\xde");
-        code.resize(code.len() + extra as usize, 0);
-        encode("shade", &fragment(), &[(Format::Dxil, &code)])
-    };
+
+    let mut code = b"DXBC".to_vec();
+    code.resize(24, 0);
+    code.extend([72 + extra, 1, 36].map(u32::to_le_bytes).as_flattened());
+    code.extend(b"DXIL");
+    code.extend([28 + extra, 0x60, 7].map(u32::to_le_bytes).as_flattened());
+    code.extend(b"DXIL");
+    code.extend(
+        [0x100, 16, bitcode_size]
+            .map(u32::to_le_bytes)
+            .as_flattened(),
+    );
+    code.extend(b"BC\xc0\xde");
+    code.resize(code.len() + extra as usize, 0);
+    code
+}
+
+#[test]
+fn four_payload_package_round_trips_in_directory_order() {
+    let code = dxil(0, 4);
+    let spv = [
+        0x07230203,
+        0x10300,
+        0,
+        2,
+        0,
+        (5 << 16) | 15,
+        4,
+        1,
+        u32::from_le_bytes(*b"shad"),
+        u32::from(b'e'),
+    ]
+    .map(u32::to_le_bytes);
+    let bytes = encode(
+        "shade",
+        &fragment(),
+        &[
+            (Format::Wgsl, b"@fragment fn pipit_main() {}"),
+            (Format::Dxil, &code),
+            (Format::Msl, MSL),
+            (Format::SpirV, spv.as_flattened()),
+        ],
+    )
+    .unwrap();
+    let shader = Shader::from_bytes(&bytes).unwrap();
+    assert!(bytes.starts_with(MAGIC_V2));
+    assert_eq!(shader.payloads().len(), 4);
+    let variants: Vec<_> = shader
+        .payloads()
+        .iter()
+        .map(|p| (p.format, p.code))
+        .collect();
+    assert_eq!(encode("shade", &fragment(), &variants).unwrap(), bytes);
+}
+
+#[test]
+fn dxil_program_must_cover_exactly_the_declared_words() {
+    let check = |extra, size| encode("shade", &fragment(), &[(Format::Dxil, &dxil(extra, size))]);
     check(0, 4).unwrap();
     for extra in 1..=3 {
         for len in [4, 4 + extra] {

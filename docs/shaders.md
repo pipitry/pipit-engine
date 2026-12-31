@@ -1,4 +1,4 @@
-# Offline shaders and the PIPSHD01 contract
+# Offline shaders and the PIPSHD01 / PIPSHD02 contract
 
 One package describes one logical entry in one stage. Compile trusted Slang
 sources ahead of time with [pipit-shaderc](../tools/pipit-shaderc/README.md).
@@ -40,7 +40,7 @@ fn tint<'a>(bytes: &'a [u8], supported: &[Format]) -> Result<Payload<'a>, &'stat
 ```
 
 Use `Payload.entry`, not necessarily the logical name. SPIR-V retains the source
-entry; Metal and DXIL export `pipit_main`. Keep code and the NUL-terminated entry
+entry; WGSL, Metal and DXIL export `pipit_main`. Keep code and the NUL-terminated entry
 alive through creation. MSL already ends with NUL. Copy to aligned word storage
 if required by the receiving API. A graphics program needs a common format for
 both stages. Input semantics, stage linkage, attachment formats and hardware
@@ -60,6 +60,11 @@ reusing Vulkan binding numbers. Explicitly annotate Slang resources with
 `[[vk::binding(binding, set)]]`. Avoid implicit slots, arrays of descriptors,
 push constants and padded storage structs.
 
+With `--wgsl`, only the private portable copy splits each sampled pair into
+its texture at the existing binding and a sampler at binding 32 + slot in the
+same group. Other locations stay fixed. The stored SPIR-V is always original.
+Only storage images proved not to be read are narrowed to write-only.
+
 ## Wire format
 
 The limit is 64 MiB. All integers are little-endian u32; offsets start at byte
@@ -68,12 +73,15 @@ execution safety.
 
 | Region | Contents in order |
 | --- | --- |
-| 36-byte header | ASCII `PIPSHD01`, stage (1 vertex, 2 fragment, 3 compute), XYZ workgroup, entry byte count, binding count, payload count |
+| 36-byte header | ASCII `PIPSHD01` or `PIPSHD02`, stage (1 vertex, 2 fragment, 3 compute), XYZ workgroup, entry byte count, binding count, payload count |
 | Entry | ASCII identifier, 1–255 bytes, no NUL, zero-padded to four bytes |
 | Bindings | Kind, slot, size; sort by kind then contiguous zero-based slot |
-| Directory | Format, offset, length; one to three increasing formats (1 SPIR-V, 2 MSL, 3 DXIL) |
+| Directory | Format, offset, length; strictly increasing (1 SPIR-V, 2 MSL, 3 DXIL; 4 WGSL required in 02, forbidden in 01) |
 | Payloads | Directory order, zero-padded to four bytes; length excludes padding. No gaps or overlaps. |
 | Trailer | FNV-1a 32 over all preceding bytes, for accidental corruption only |
+
+WGSL is nonempty UTF-8 without NUL, including at the end. Packages without
+WGSL retain the original 01 encoding. SDL never advertises WGSL.
 
 Kinds 1–6 are sampler pair, read texture, read buffer, write texture, write
 buffer and uniform. Limits are 16 sampler pairs, four uniforms and eight of

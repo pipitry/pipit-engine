@@ -4,7 +4,7 @@ use super::*;
 
 pub const CASES: &[(&str, &[&str])] = &[
     ("pipit-gpu", &["", "default", "all"]),
-    ("pipit-pshd", &["", "default", "encode", "all"]),
+    ("pipit-pshd", &["", "default", "encode", "portable", "all"]),
     ("pipit-shaderc", &["", "default", "all"]),
     (
         "pipit-sdl",
@@ -63,7 +63,7 @@ pub(super) fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> Op
             enabled,
             match (name, flags) {
                 ("pipit-shaderc", _) => "encode",
-                ("pipit-pshd", "all") => "default,encode",
+                ("pipit-pshd", "all") => "default,encode,portable",
                 ("pipit-pshd", _) => flags,
                 _ => "",
             },

@@ -95,6 +95,7 @@ fn flag(format: Format) -> u32 {
         Format::SpirV => 1 << 1,
         Format::Dxil => 1 << 3,
         Format::Msl => 1 << 4,
+        Format::Wgsl => 0,
     }
 }
 
@@ -113,6 +114,9 @@ struct Device {
 
 impl Device {
     fn open(available: u32) -> Result<Rc<Self>, Error> {
+        if available == 0 {
+            return Err(Error::Shader("no compatible GPU shader format"));
+        }
         let _video = Subsystem::video()?;
         // SAFETY: only formats actually shipped, no preferred driver or window.
         let raw = unsafe { ffi::pipit_gpu_device(available) };
@@ -486,6 +490,8 @@ mod tests {
     #[test]
     fn sdl_flags_ignore_private_dxbc_and_metallib() {
         assert!(formats(0b10_0101).is_empty());
+        assert_eq!(flag(Format::Wgsl), 0);
+        assert!(!FORMATS.contains(&Format::Wgsl));
         assert_eq!(formats(2), [Format::SpirV]);
         assert_eq!(formats(8), [Format::Dxil]);
         assert_eq!(formats(16), [Format::Msl]);

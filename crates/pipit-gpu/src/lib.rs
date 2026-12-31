@@ -21,7 +21,8 @@ pub use handles::{
     ComputePipelineId, CustomPipelineId, GpuBufferId, GpuSamplerId, GpuTextureId, ReadbackId,
 };
 
-const FORMATS: [Format; 3] = [Format::SpirV, Format::Msl, Format::Dxil];
+/// Package formats, not a list of formats supported by any particular device.
+pub const FORMATS: [Format; 4] = [Format::SpirV, Format::Msl, Format::Dxil, Format::Wgsl];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {

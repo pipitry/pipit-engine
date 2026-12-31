@@ -35,6 +35,11 @@ fn real_package_requires_independent_entry_workgroup_stride_and_format() {
         let payload = kernel.select(&[format]).unwrap();
         assert_eq!((payload.format, payload.entry), (format, name));
     }
+    assert!(kernel.select(&[Format::Wgsl]).is_err());
+    assert_eq!(
+        kernel.select(&[Format::Wgsl, Format::Msl]).unwrap().format,
+        Format::Msl
+    );
     assert!(kernel.select(&[Format::Dxil]).is_err());
     assert!(kernel.select(&[]).is_err());
     assert!(Kernel::parse(bytes, CROSS_ENTRY, &expected).is_err());

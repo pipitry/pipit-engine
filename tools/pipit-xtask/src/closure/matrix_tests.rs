@@ -88,7 +88,7 @@ fn platform_models_and_bridges_have_exact_closures() {
         .collect();
     for (name, flags) in [
         ("pipit-gpu", "default all"),
-        ("pipit-pshd", "default encode all"),
+        ("pipit-pshd", "default encode portable all"),
         ("pipit-shaderc", "default all"),
         ("pipit-sdl", "default gpu audio window full all"),
         ("pipit-window", "default sdl default,sdl"),
@@ -103,7 +103,7 @@ fn platform_models_and_bridges_have_exact_closures() {
             };
             let shader = match (name, flag) {
                 ("pipit-shaderc", _) => "encode",
-                ("pipit-pshd", "all") => "encode,default",
+                ("pipit-pshd", "all") => "encode,default,portable",
                 ("pipit-pshd", _) => flag,
                 _ => "",
             };
@@ -158,6 +158,7 @@ fn wrong_subsystem_or_runtime_encoder_is_rejected_at_its_row() {
         "pipit-gpu v0|default",
         "pipit-pshd v0|default",
         "pipit-pshd v0|encode",
+        "pipit-pshd v0|portable",
     ] {
         let error = check(&format!("{base}\n{row}")).unwrap_err();
         assert_eq!(error.to_string(), format!("unexpected {row}"));

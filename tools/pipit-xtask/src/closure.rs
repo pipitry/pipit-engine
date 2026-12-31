@@ -92,7 +92,7 @@ fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> bool {
     }
     let has = |flag: &str| enabled.split([',', ' ']).any(|x| x == flag);
     if dep == "pipit-shaderc"
-        || dep == "pipit-pshd" && has("encode")
+        || dep == "pipit-pshd" && (has("encode") || has("portable"))
         || dep == "pipit-sdl" && ["audio", "window", "gpu"].into_iter().any(has)
     {
         return true;

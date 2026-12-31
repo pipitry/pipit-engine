@@ -33,13 +33,13 @@ pub type Element = [f32; 4];
 #[derive(Debug)]
 pub struct Kernel<'a>(ComputeKernel<'a>);
 
-#[cfg(feature = "gpu")]
 const FORMATS: [Format; 3] = [Format::SpirV, Format::Msl, Format::Dxil];
 
 impl<'a> Kernel<'a> {
     /// Requires exactly two storage buffers, and 1..=128 threads on the X axis.
     pub fn parse(bytes: &'a [u8], entry: &'a str, expected: &'a Layout) -> Result<Self, Error> {
         let kernel = ComputeKernel::parse(bytes, entry, expected)?;
+        kernel.select(&FORMATS)?;
         let storage = [Kind::ReadBuffer, Kind::WriteBuffer].map(|kind| Binding {
             kind,
             slot: 0,
@@ -53,6 +53,10 @@ impl<'a> Kernel<'a> {
 
     /// Checks format availability without creating a device.
     pub fn select(&self, supported: &[Format]) -> Result<Payload<'a>, Error> {
-        self.0.select(supported)
+        supported
+            .iter()
+            .filter(|f| FORMATS.contains(f))
+            .find_map(|f| self.0.select(std::slice::from_ref(f)).ok())
+            .ok_or(Error::Shader("no compatible GPU shader format"))
     }
 }
