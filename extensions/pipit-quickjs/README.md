@@ -43,16 +43,23 @@ Create a separate runtime for each trust domain. Modules in one runtime share it
 `prepare_global` and `prepare_export` capture the current function in a
 realm-local `PreparedCall`. Use `call_prepared` with VM values and `string_value`
 for a string key. Use ordinary calls when the binding can change. Fulfilled
-module namespaces stay live; pending modules still require job draining.
+module namespaces stay live; pending modules still require job draining. Mount
+missing static imports and retry loading. After an interrupted evaluation, use a
+fresh realm: the aborted entry is terminal. Since jobs have no owner label,
+a resource interruption in the FIFO fails all still-pending module evaluations.
 
-With `serde`, `json_to_js` builds plain data directly. For a single shared
-budget use `call_prepared_event_json` (key and JSON event, returning JSON),
+With `serde`, `json_to_js` builds plain data directly (numbers outside finite f64
+use the captured parser). A host turn shares `interrupt_polls` and `timeout`
+across conversion, execution and decoding, not necessarily a single Oxide API
+entry. For that shared budget use `call_prepared_event_json` (key and JSON event, returning JSON),
 `call_prepared_with_key_json` (key and JSON payload, typed result),
 `call_prepared_value_json` (JSON arguments) or `call_prepared_json` (arbitrary
 Serialize arguments, preserving JSON wire order and numeric spelling).
 `js_to_json` and these calls use the original stringify intrinsic for unknown
 objects. Only the event variant can directly read a returned, identity-checked
-flat input object, without speculative getter or proxy reads. See the [limits](https://github.com/pipitry/pipit-engine/blob/main/docs/state.md).
+flat input object, without speculative getter or proxy reads. The 32-own-key
+and 1024-UTF-16-unit per key/string checks decide eligibility after enumeration;
+they do not cap Oxide's key-list allocation. See the [limits](https://github.com/pipitry/pipit-engine/blob/main/docs/state.md).
 
 ## License
 

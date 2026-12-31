@@ -1,5 +1,5 @@
-//! Cross the boundary once per prepared call. Host-side Value trees have
-//! known data descriptors; arbitrary script objects emphatically do not.
+//! One host turn shares interrupt_polls and timeout across multiple Oxide API
+//! entries. Host-side Value trees have known descriptors; script objects do not.
 use super::{JsError, JsRuntime, PreparedCall, Value, vm};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value as Data;
@@ -56,6 +56,11 @@ impl Json {
             if name.len() > 1024 || !name.is_well_formed() {
                 return Ok(None);
             }
+            // Downstream serde_json features can reinterpret private map keys.
+            let name = name.to_utf8_lossy();
+            if name.starts_with("$serde_json::private::") {
+                return Ok(None);
+            }
             let Some(Field {
                 value, enumerable, ..
             }) = cx.get_own_property(object, &key)?
@@ -77,14 +82,35 @@ impl Json {
                 Value::Undefined | Value::Symbol(_) => continue,
                 _ => return Ok(None),
             };
-            data.insert(name.to_utf8_lossy(), field);
+            data.insert(name, field);
         }
         Ok(Some(Data::Object(data)))
     }
 }
 
-fn host_error(e: serde_json::Error) -> RuntimeError {
-    RuntimeError::Internal(e.to_string())
+enum JsonError {
+    Depth,
+    Memory,
+    Host(String),
+    Vm(RuntimeError),
+}
+
+type JsonResult<T> = Result<T, JsonError>;
+
+impl From<RuntimeError> for JsonError {
+    fn from(error: RuntimeError) -> Self {
+        Self::Vm(error)
+    }
+}
+
+impl From<serde_json::Error> for JsonError {
+    fn from(error: serde_json::Error) -> Self {
+        match error.io_error_kind() {
+            Some(io::ErrorKind::FileTooLarge) => Self::Memory,
+            Some(io::ErrorKind::InvalidData) => Self::Depth,
+            _ => Self::Host(error.to_string()),
+        }
+    }
 }
 
 fn string(text: &str) -> JsResult<Value> {
@@ -93,31 +119,47 @@ fn string(text: &str) -> JsResult<Value> {
 
 // Bound host scratch even for wide trees of empty containers. This is a
 // structural budget, not the compact JSON wire quota imposed by pipit-mod.
-struct Input(usize);
-impl Input {
-    fn charge(&mut self, bytes: usize) -> JsResult<()> {
-        self.0 = self.0.checked_sub(bytes).ok_or(RuntimeError::OutOfMemory)?;
+struct Input<'a> {
+    remaining: usize,
+    parse: &'a CallableRef,
+}
+impl<'a> Input<'a> {
+    fn new(json: &'a Json) -> Self {
+        Self {
+            remaining: MAX_BYTES,
+            parse: &json.parse,
+        }
+    }
+    fn charge(&mut self, bytes: usize) -> JsonResult<()> {
+        self.remaining = self.remaining.checked_sub(bytes).ok_or(JsonError::Memory)?;
         Ok(())
     }
-    fn encode(&mut self, cx: &Context, data: &Data, depth: u32) -> JsResult<Value> {
+    fn encode(&mut self, cx: &Context, data: &Data, depth: u32) -> JsonResult<Value> {
         self.charge(16)?;
         match data {
             Data::Null => Ok(Value::Null),
             Data::Bool(v) => Ok(Value::Bool(*v)),
-            Data::Number(n) => n
-                .as_f64()
-                .map(Value::number)
-                .ok_or(RuntimeError::Invariant("non-JSON number")),
+            Data::Number(n) => {
+                if let Some(value) = n.as_f64().filter(|v| v.is_finite()) {
+                    return Ok(Value::number(value));
+                }
+                // arbitrary_precision can preserve a valid number outside f64.
+                // Let the captured parser decide its JS value, even in a subtree.
+                let mut text = Text {
+                    remaining: &mut self.remaining,
+                    bytes: Vec::new(),
+                };
+                serde_json::to_writer(&mut text, n)?;
+                text.parse(cx, self.parse)
+            }
             Data::String(s) => {
                 self.charge(s.len())?;
-                string(s)
+                Ok(string(s)?)
             }
-            Data::Array(_) | Data::Object(_) if depth == 0 => {
-                Err(cx.throw_error(vm::NativeErrorKind::Internal, "stack overflow"))
-            }
+            Data::Array(_) | Data::Object(_) if depth == 0 => Err(JsonError::Depth),
             Data::Array(values) => {
-                if values.len() > self.0 / 16 {
-                    return Err(RuntimeError::OutOfMemory);
+                if values.len() > self.remaining / 16 {
+                    return Err(JsonError::Memory);
                 }
                 let mut args = Vec::with_capacity(values.len().min(1024));
                 for value in values {
@@ -134,7 +176,7 @@ impl Input {
                     // CreateDataProperty, NOT [[Set]]: no inherited setter (including __proto__).
                     let desc = OrdinaryPropertyDescriptor::data(value, true, true, true);
                     if !cx.define_own_property(&object, &key, &desc)? {
-                        return Err(RuntimeError::Invariant("cannot define JSON field"));
+                        return Err(RuntimeError::Invariant("cannot define JSON field").into());
                     }
                 }
                 Ok(Value::Object(object))
@@ -148,6 +190,13 @@ impl Input {
 struct Text<'a> {
     remaining: &'a mut usize,
     bytes: Vec<u8>,
+}
+impl Text<'_> {
+    fn parse(&self, cx: &Context, parse: &CallableRef) -> JsonResult<Value> {
+        let text =
+            std::str::from_utf8(&self.bytes).map_err(|_| RuntimeError::Invariant("JSON UTF-8"))?;
+        Ok(cx.call(parse, Value::Undefined, &[string(text)?])?)
+    }
 }
 impl Write for Text<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -170,6 +219,37 @@ impl Depth {
     }
 }
 impl serde_json::ser::Formatter for Depth {
+    // RawValue bypasses begin_array/begin_object. Scan only structural bytes,
+    // relative to the remaining depth of the enclosing serializer.
+    fn write_raw_fragment<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        fragment: &str,
+    ) -> io::Result<()> {
+        let mut nested = Depth(self.0);
+        let mut quoted = false;
+        let mut bytes = fragment.bytes();
+        while let Some(byte) = bytes.next() {
+            match byte {
+                b'\\' if quoted => {
+                    bytes.next();
+                }
+                b'"' => quoted = !quoted,
+                b'[' | b'{' if !quoted => nested.enter()?,
+                b']' | b'}' if !quoted => {
+                    if nested.0 == self.0 {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    nested.0 += 1;
+                }
+                _ => {}
+            }
+        }
+        if quoted || nested.0 != self.0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        writer.write_all(fragment.as_bytes())
+    }
     fn begin_array<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
         self.enter()?;
         writer.write_all(b"[")
@@ -189,6 +269,26 @@ impl serde_json::ser::Formatter for Depth {
 }
 
 impl JsRuntime {
+    // Only VM errors enter the engine error boundary (including poisoning).
+    // Known host quotas never require constructing or printing a JS exception.
+    fn json_turn<T>(
+        &self,
+        name: &str,
+        body: impl FnOnce(&Context) -> JsonResult<T>,
+    ) -> Result<T, JsError> {
+        let result = self.turn(name, |cx| match body(cx) {
+            Err(JsonError::Vm(error)) => Err(error),
+            Err(error) => Ok(Err(error)),
+            Ok(value) => Ok(Ok(value)),
+        })?;
+        result.map_err(|error| match error {
+            JsonError::Depth => JsError::StackOverflow,
+            JsonError::Memory => JsError::MemoryLimit,
+            JsonError::Host(message) => JsError::Host(message),
+            JsonError::Vm(error) => crate::engine::error(self.context.runtime(), name, error),
+        })
+    }
+
     /// Original generic serde wire format; use json_to_js for existing JSON trees.
     pub fn to_js<T: Serialize>(&self, value: &T) -> Result<Value, JsError> {
         let text = serde_json::to_string(value).map_err(|e| JsError::Host(e.to_string()))?;
@@ -197,10 +297,11 @@ impl JsRuntime {
         })
     }
 
-    /// Build plain JS data without a text buffer or JSON.parse.
+    /// Build plain JS data directly. Numbers outside finite f64 use the
+    /// original JSON.parse and charge their wire bytes to the input budget.
     pub fn json_to_js(&self, value: &Data) -> Result<Value, JsError> {
-        self.turn("JSON input", |cx| {
-            Input(MAX_BYTES).encode(cx, value, self.transfer_depth)
+        self.json_turn("JSON input", |cx| {
+            Input::new(&self.json).encode(cx, value, self.transfer_depth)
         })
     }
 
@@ -209,7 +310,7 @@ impl JsRuntime {
         cx: &Context,
         value: &Value,
         limit: usize,
-    ) -> JsResult<Result<R, JsError>> {
+    ) -> JsonResult<R> {
         // Never probe a script object: even ownKeys or getPrototypeOf can run
         // arbitrary proxy traps. Only the captured intrinsic observes objects.
         let owned;
@@ -230,19 +331,19 @@ impl JsRuntime {
                     std::slice::from_ref(value),
                 )?;
                 let Value::String(text) = result else {
-                    return Ok(Err(JsError::Host("not JSON".into())));
+                    return Err(JsonError::Host("not JSON".into()));
                 };
                 if text.len() > limit {
-                    return Err(RuntimeError::OutOfMemory);
+                    return Err(JsonError::Memory);
                 }
                 owned = text.to_utf8_lossy();
                 &owned
             }
         };
         if text.len() > limit {
-            return Err(RuntimeError::OutOfMemory);
+            return Err(JsonError::Memory);
         }
-        Ok(serde_json::from_str(text).map_err(|e| JsError::Host(e.to_string())))
+        Ok(serde_json::from_str(text)?)
     }
 
     // Keep legacy host Deserialize outside the VM panic and timeout boundary.
@@ -262,7 +363,7 @@ impl JsRuntime {
 
     /// JSON.stringify semantics with a 16 MiB UTF-8 result limit.
     pub fn js_to_json(&self, value: &Value) -> Result<Data, JsError> {
-        self.turn("JSON output", |cx| {
+        self.json_turn("JSON output", |cx| {
             let data = match value {
                 Value::Null => Data::Null,
                 Value::Bool(v) => Data::Bool(*v),
@@ -273,8 +374,8 @@ impl JsRuntime {
                 // Lone surrogates must not be decoded lossily.
                 _ => return self.decode(cx, value, MAX_BYTES),
             };
-            Ok(Ok(data))
-        })?
+            Ok(data)
+        })
     }
 
     fn execute(&self, cx: &Context, call: &PreparedCall, args: &[Value]) -> JsResult<Value> {
@@ -295,21 +396,22 @@ impl JsRuntime {
         cx: &Context,
         call: &PreparedCall,
         args: &[Value],
-    ) -> JsResult<Result<R, JsError>> {
+    ) -> JsonResult<R> {
         let result = self.execute(cx, call, args)?;
         self.decode(cx, &result, MAX_BYTES)
     }
 
-    /// Generic serde arguments, callback and result under one budget.
+    /// Generic serde arguments, callback and result share one host turn's
+    /// interrupt_polls and timeout, not one underlying Oxide API entry.
     pub fn call_prepared_json<A: Serialize, R: DeserializeOwned>(
         &mut self,
         call: &PreparedCall,
         args: &[&A],
     ) -> Result<R, JsError> {
         self.check_call(call)?;
-        self.turn("prepared JSON", |cx| {
+        self.json_turn("prepared JSON", |cx| {
             if args.len() > MAX_ARGS {
-                return Err(RuntimeError::OutOfMemory);
+                return Err(JsonError::Memory);
             }
             let mut values = Vec::with_capacity(args.len());
             let mut remaining = MAX_BYTES;
@@ -320,20 +422,11 @@ impl JsRuntime {
                 };
                 let mut serializer =
                     serde_json::Serializer::with_formatter(&mut text, Depth(self.transfer_depth));
-                arg.serialize(&mut serializer)
-                    .map_err(|e| match e.io_error_kind() {
-                        Some(io::ErrorKind::FileTooLarge) => RuntimeError::OutOfMemory,
-                        Some(io::ErrorKind::InvalidData) => {
-                            cx.throw_error(vm::NativeErrorKind::Internal, "stack overflow")
-                        }
-                        _ => host_error(e),
-                    })?;
-                let text = std::str::from_utf8(&text.bytes)
-                    .map_err(|_| RuntimeError::Invariant("JSON UTF-8"))?;
-                values.push(cx.call(&self.json.parse, Value::Undefined, &[string(text)?])?);
+                arg.serialize(&mut serializer)?;
+                values.push(text.parse(cx, &self.json.parse)?);
             }
             self.invoke(cx, call, &values)
-        })?
+        })
     }
 
     /// Single-turn direct conversion for already structured arguments.
@@ -343,21 +436,21 @@ impl JsRuntime {
         args: &[&Data],
     ) -> Result<R, JsError> {
         self.check_call(call)?;
-        self.turn("prepared values", |cx| {
+        self.json_turn("prepared values", |cx| {
             if args.len() > MAX_ARGS {
-                return Err(RuntimeError::OutOfMemory);
+                return Err(JsonError::Memory);
             }
-            let mut budget = Input(MAX_BYTES);
+            let mut budget = Input::new(&self.json);
             let values = args
                 .iter()
                 .map(|v| budget.encode(cx, v, self.transfer_depth))
-                .collect::<JsResult<Vec<_>>>()?;
+                .collect::<JsonResult<Vec<_>>>()?;
             self.invoke(cx, call, &values)
-        })?
+        })
     }
 
-    fn keyed(&self, cx: &Context, key: &str, payload: &Data) -> JsResult<[Value; 2]> {
-        let mut budget = Input(MAX_BYTES);
+    fn keyed(&self, cx: &Context, key: &str, payload: &Data) -> JsonResult<[Value; 2]> {
+        let mut budget = Input::new(&self.json);
         budget.charge(key.len())?;
         Ok([
             string(key)?,
@@ -367,6 +460,8 @@ impl JsRuntime {
 
     /// Specialized handler(key, payload) returning JSON data. Only a returned
     /// input object created here can qualify for direct descriptor reads.
+    /// At most 32 own keys and 1024 UTF-16 units per key/string are admission
+    /// checks *after* key enumeration, not bounds on Oxide scratch allocation.
     pub fn call_prepared_event_json(
         &mut self,
         call: &PreparedCall,
@@ -374,7 +469,7 @@ impl JsRuntime {
         payload: &Data,
     ) -> Result<Data, JsError> {
         self.check_call(call)?;
-        self.turn("prepared event", |cx| {
+        self.json_turn("prepared event", |cx| {
             let args = self.keyed(cx, key, payload)?;
             let result = self.execute(cx, call, &args)?;
             if matches!(payload, Data::Object(_))
@@ -382,10 +477,10 @@ impl JsRuntime {
                 && let Value::Object(obj) = &result
                 && let Some(data) = self.json.flat_event(cx, obj)?
             {
-                return Ok(Ok(data));
+                return Ok(data);
             }
             self.decode(cx, &result, MAX_BYTES)
-        })?
+        })
     }
 
     /// Fast path for handler(key, payload) without an argument Vec.
@@ -396,9 +491,9 @@ impl JsRuntime {
         payload: &Data,
     ) -> Result<R, JsError> {
         self.check_call(call)?;
-        self.turn("prepared handler", |cx| {
+        self.json_turn("prepared handler", |cx| {
             self.invoke(cx, call, &self.keyed(cx, key, payload)?)
-        })?
+        })
     }
 }
 
@@ -407,13 +502,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn raw_fragments_count_containers_not_escaped_string_contents() {
+        use serde_json::ser::Formatter;
+        let mut depth = Depth(2);
+        let mut out = Vec::new();
+        let raw = r#"[{"x":"\"[[[{\\"}]"#;
+        depth.write_raw_fragment(&mut out, raw).unwrap();
+        assert_eq!(out, raw.as_bytes());
+        depth.begin_object(&mut out).unwrap();
+        assert_eq!(
+            depth.write_raw_fragment(&mut out, raw).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn flat_read_admission_counts_own_keys_and_utf16_units() -> Result<(), JsError> {
+        let vm = JsRuntime::new(Default::default())?;
+        let admitted = |data: Data| -> Result<bool, JsError> {
+            let Value::Object(obj) = vm.json_to_js(&data)? else {
+                panic!()
+            };
+            vm.turn("flat", |cx| Ok(vm.json.flat_event(cx, &obj)?.is_some()))
+        };
+        for n in [32, 33] {
+            let fields = (0..n).map(|i| (i.to_string(), Data::Null)).collect();
+            assert_eq!(admitted(Data::Object(fields))?, n == 32);
+        }
+        for extra in ["", "x"] {
+            let text = "🎮".repeat(512) + extra;
+            assert_eq!(admitted(serde_json::json!({"x": text}))?, extra.is_empty());
+            assert_eq!(admitted(serde_json::json!({(text): 1}))?, extra.is_empty());
+        }
+        assert!(!admitted(
+            serde_json::json!({"$serde_json::private::Future": true})
+        )?);
+        Ok(())
+    }
+
+    #[test]
     fn output_limits_measure_utf8_not_just_code_units() -> Result<(), JsError> {
         let mut vm = JsRuntime::new(Default::default())?;
         let value = vm.eval_script("result", "({x:'水'})")?;
-        let decode = |limit| vm.turn("limit", |cx| vm.decode::<Data>(cx, &value, limit));
+        let decode = |limit| vm.json_turn("limit", |cx| vm.decode::<Data>(cx, &value, limit));
         let expected = serde_json::json!({"x":"水"});
         let bytes = serde_json::to_vec(&expected).unwrap().len();
-        assert_eq!(decode(bytes)??, expected);
+        assert_eq!(decode(bytes)?, expected);
         assert_eq!(decode(bytes - 1), Err(JsError::MemoryLimit));
         Ok(())
     }

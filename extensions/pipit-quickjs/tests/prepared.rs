@@ -49,6 +49,24 @@ fn snapshots_are_realm_local_and_live_calls_observe_replacement() -> Result<(), 
     Ok(())
 }
 
+#[test]
+fn cloned_snapshot_cannot_outlive_its_realm_identity() -> Result<(), JsError> {
+    let stale = {
+        let mut vm = JsRuntime::new(Default::default())?;
+        vm.eval_script("first", "function f(){return 1}")?;
+        let call = vm.prepare_global("f")?;
+        call.clone()
+    };
+    let mut next = JsRuntime::new(Default::default())?;
+    next.eval_script("next", "function f(){return 2}")?;
+    assert!(matches!(
+        next.call_prepared(&stale, &[]),
+        Err(JsError::Host(_))
+    ));
+    assert_eq!(next.call_global("f", &[])?, Value::Int(2));
+    Ok(())
+}
+
 #[cfg(feature = "serde")]
 mod json {
     use super::*;
@@ -222,6 +240,61 @@ mod json {
     }
 
     #[test]
+    fn event_descriptors_and_admission_boundaries_match_stringify() -> Result<(), JsError> {
+        let mut vm = JsRuntime::new(Default::default())?;
+        vm.eval_script("edits", r#"
+            let hiddenReads=0;
+            function edit(key,e) {
+                switch (key) {
+                    case 'rebuild': delete e.id; e.id=42; break;
+                    case 'hidden': Object.defineProperty(e,'x',{get(){hiddenReads++; throw Error('read')}}); break;
+                    case 'symbol': e[Symbol('k')]=1n; break;
+                    case 'bigint': e.n=1n; break;
+                    case '32': case '33': for(let i=1;i<Number(key);i++) e[i]=i; break;
+                    case '1024': case '1025': {
+                        let s='🎮'.repeat(512)+(key==='1025'?'x':''); e[s]=s; break;
+                    }
+                }
+                return e;
+            }
+        "#)?;
+        let call = vm.prepare_global("edit")?;
+        let data = json!({"id": 1});
+        for key in [
+            "rebuild", "hidden", "symbol", "bigint", "32", "33", "1024", "1025",
+        ] {
+            let direct = vm.call_prepared_event_json(&call, key, &data);
+            let reference = vm.call_prepared_with_key_json::<Data>(&call, key, &data);
+            assert_eq!(direct, reference, "{key}");
+            assert_eq!(direct.is_err(), key == "bigint", "{key}");
+        }
+        assert_eq!(vm.eval_script("reads", "hiddenReads")?, Value::Int(0));
+        Ok(())
+    }
+
+    #[test]
+    fn private_keys_follow_downstream_serde_json_rules() -> Result<(), JsError> {
+        let mut vm = JsRuntime::new(Default::default())?;
+        vm.eval_script("private", "function event(key,e){return e}")?;
+        let call = vm.prepare_global("event")?;
+        for (key, text) in [
+            ("$serde_json::private::Number", "42"),
+            ("$serde_json::private::RawValue", "[true]"),
+            ("$serde_json::private::Number", "invalid"),
+            ("$serde_json::private::RawValue", "invalid"),
+        ] {
+            // Build the map explicitly, without deserializing the private key.
+            let data = Data::Object([(key.to_owned(), Data::from(text))].into_iter().collect());
+            assert_eq!(
+                vm.call_prepared_event_json(&call, "key", &data),
+                vm.call_prepared_with_key_json::<Data>(&call, "key", &data),
+                "{key} {text}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn bounded_input_and_serde_field_order() -> Result<(), JsError> {
         let mut vm = JsRuntime::new(SandboxLimits {
             native_depth: 4,
@@ -251,10 +324,19 @@ mod json {
             nested = Data::Array(vec![nested]);
         }
         assert!(vm.json_to_js(&nested).is_ok());
+        vm.eval_script("rename", "InternalError.prototype.name = 'Hijacked'")?;
         let too_deep = Data::Array(vec![nested]);
         assert_eq!(vm.json_to_js(&too_deep), Err(JsError::StackOverflow));
         assert_eq!(
             vm.call_prepared_json::<_, Data>(&keys, &[&too_deep]),
+            Err(JsError::StackOverflow)
+        );
+        assert_eq!(
+            vm.call_prepared_event_json(&keys, "k", &too_deep),
+            Err(JsError::StackOverflow)
+        );
+        assert_eq!(
+            vm.call_prepared_value_json::<Data>(&keys, &[&too_deep]),
             Err(JsError::StackOverflow)
         );
         let huge = Data::String("x".repeat(16 << 20));
@@ -266,6 +348,83 @@ mod json {
         let many = vec![&Data::Null; 4097];
         assert_eq!(
             vm.call_prepared_value_json::<Data>(&keys, &many),
+            Err(JsError::MemoryLimit)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn count_and_cumulative_input_limits_are_inclusive() -> Result<(), JsError> {
+        const MAX: usize = 16 << 20;
+        let mut vm = JsRuntime::new(SandboxLimits {
+            memory_bytes: 256 << 20,
+            stack_registers: 32768,
+            ..Default::default()
+        })?;
+        vm.eval_script("count", "function count(){return arguments.length}")?;
+        let call = vm.prepare_global("count")?;
+        let args = vec![&Data::Null; 4097];
+        assert_eq!(
+            vm.call_prepared_value_json::<usize>(&call, &args[..4096])?,
+            4096
+        );
+        assert_eq!(
+            vm.call_prepared_json::<_, usize>(&call, &args[..4096])?,
+            4096
+        );
+        assert_eq!(
+            vm.call_prepared_json::<_, usize>(&call, &args),
+            Err(JsError::MemoryLimit)
+        );
+        assert_eq!(
+            vm.call_prepared_value_json::<usize>(&call, &args),
+            Err(JsError::MemoryLimit)
+        );
+
+        // Direct: two node charges and one three-byte property key.
+        let mut tree = json!({"水": "x".repeat(MAX - 32 - 3)});
+        vm.json_to_js(&tree)?;
+        tree["水"] = Data::String("x".repeat(MAX - 32 - 2));
+        assert_eq!(vm.json_to_js(&tree), Err(JsError::MemoryLimit));
+        let half = Data::String("x".repeat(MAX / 2 - 16));
+        let larger = Data::String("x".repeat(MAX / 2 - 15));
+        assert_eq!(
+            vm.call_prepared_value_json::<usize>(&call, &[&half, &half])?,
+            2
+        );
+        assert_eq!(
+            vm.call_prepared_value_json::<usize>(&call, &[&half, &larger]),
+            Err(JsError::MemoryLimit)
+        );
+        // Generic: each JSON string adds two bytes of quotes.
+        let half = "x".repeat(MAX / 2 - 2);
+        let larger = "x".repeat(MAX / 2 - 1);
+        assert_eq!(
+            vm.call_prepared_json::<_, usize>(&call, &[&half, &half])?,
+            2
+        );
+        assert_eq!(
+            vm.call_prepared_json::<_, usize>(&call, &[&half, &larger]),
+            Err(JsError::MemoryLimit)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn utf8_result_budget_counts_bytes_including_quotes() -> Result<(), JsError> {
+        let mut vm = JsRuntime::new(SandboxLimits {
+            memory_bytes: 256 << 20,
+            ..Default::default()
+        })?;
+        vm.eval_script(
+            "wide",
+            "function wide(extra){return 'é'.repeat(8388607)+extra}",
+        )?;
+        let call = vm.prepare_global("wide")?;
+        let text: String = vm.call_prepared_value_json(&call, &[&json!("")])?;
+        assert_eq!(text.len() + 2, 16 << 20);
+        assert_eq!(
+            vm.call_prepared_value_json::<String>(&call, &[&json!("x")]),
             Err(JsError::MemoryLimit)
         );
         Ok(())
