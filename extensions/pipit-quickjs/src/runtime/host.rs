@@ -45,6 +45,7 @@ struct State {
     seed: u64,
     limits: SandboxLimits,
     remaining: Cell<u32>,
+    budget_interrupted: Cell<bool>,
     started: Cell<Option<Instant>>,
     logs: RefCell<VecDeque<LogEntry>>,
 }
@@ -56,6 +57,7 @@ impl Services {
             seed: host.seed,
             limits: host.limits,
             remaining: Cell::new(0),
+            budget_interrupted: Cell::new(false),
             started: Cell::new(None),
             logs: RefCell::default(),
         }))
@@ -65,6 +67,7 @@ impl Services {
     }
     pub fn begin(&self) -> Result<(), JsError> {
         let limits = &self.0.limits;
+        self.0.budget_interrupted.set(false);
         self.0.remaining.set(limits.interrupt_polls);
         self.0.started.set(limits.timeout.map(|_| Instant::now()));
         if self.expired() {
@@ -74,6 +77,9 @@ impl Services {
             return Err(JsError::BudgetExceeded);
         }
         Ok(())
+    }
+    pub fn budget_interrupted(&self) -> bool {
+        self.0.budget_interrupted.get()
     }
     pub fn expired(&self) -> bool {
         self.0
@@ -157,6 +163,11 @@ impl Host for Services {
     fn interrupt(&mut self) -> bool {
         let remaining = self.0.remaining.get();
         self.0.remaining.set(remaining.saturating_sub(1));
-        remaining <= 1 || self.expired()
+        // A capability-less reaction can discard the VM's interrupted result.
+        if remaining <= 1 {
+            self.0.budget_interrupted.set(true);
+            return true;
+        }
+        self.expired()
     }
 }

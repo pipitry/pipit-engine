@@ -2,15 +2,21 @@
 #![forbid(unsafe_code)]
 
 mod archive;
+mod batch;
 mod data;
+mod events;
 mod manifest;
+mod profiler;
 mod registry;
 mod render;
 mod service;
 pub use archive::*;
+pub use batch::*;
 pub use data::*;
+pub use events::*;
 pub use manifest::*;
 use pipit_quickjs::{Bundle, BundleManifest, JsError, ModuleRecord, SandboxLimits};
+pub use profiler::*;
 pub use registry::*;
 pub use render::*;
 pub use semver::{Version, VersionReq};

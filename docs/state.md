@@ -41,10 +41,55 @@ can only find mounted modules. Keep build inputs immutable throughout collection
 Create a fresh `JsRuntime` per trust domain. Modules in a runtime share permissions.
 The host controls virtual time, seeds, logging and registered callbacks. When
 top-level await is pending, run a bounded number of FIFO jobs with `drain_jobs`
-and retry. Do not block or reenter the VM from a buffer callback. Interrupts are
+and retry. Missing static imports can be mounted before retrying a failed load.
+Cached module diagnostics keep at most 4096 UTF-8 bytes per field.
+
+Oxide shares dependencies and does not report job ownership. `drain_jobs` checks
+tracked entry promises after each job. An ordinary rejection does not stop other
+jobs. On detecting a resource failure during evaluation or draining, the host
+stops dispatching jobs in that batch, preserves settled results and changes all
+tracked entries still `Waiting` to `Failed`. It blocks new `eval_module` entries
+and dynamic `import()` requests. Closing the loader does not cancel queued
+module continuations or untracked dynamic import promises. Draining again can
+run code with side effects even for an entry the host has marked `Failed`.
+
+**Discard and rebuild the `JsRealm` after observing `BudgetExceeded`, `Timeout`,
+`MemoryLimit` or `StackOverflow`.** Detection has limits in `quickjs-oxide 0.6.0`:
+heap and stack failures delivered as promise rejections are classified by printed
+error text, which scripts can imitate or change. An internal OOM in `execute_async`
+can be lost when the calling reaction has no promise capability. A callback that
+enters another runtime can also encounter stale interrupt state: Oxide clears it
+only on the outermost entry on the thread.
+
+Do not block or reenter the VM from a buffer callback. Interrupts are
 checked at safe points, not on every instruction. A VM budget does not cap host
 allocations, native callbacks, compiler scratch memory or process RSS. If you
 need hard isolation, run scripts in a separately constrained process.
+
+Prepared calls pin a function, not its global or export binding. Re-prepare
+on rebinding. In the serde feature, prepared JSON calls check realm identity
+before processing inputs. One host turn shares `interrupt_polls` and `timeout`
+across conversion, execution and result decoding. This can span multiple Oxide
+API entries, each with its own internal countdown to the next interrupt poll.
+For existing JSON trees use the value or keyed
+variant: these define own data properties even for `__proto__`. Generic serde
+uses the original parser to preserve field order, f32 and wide integer spelling.
+New calls accept up to 4096 arguments and 16 MiB of input (compact JSON for
+generic arguments, or 16 bytes per node plus UTF-8 keys and strings for direct
+data; numbers outside finite f64 additionally charge their wire bytes and use
+the captured parser). Container depth follows native depth, clamped to 1–64. The new output
+paths limit JSON to 16 MiB UTF-8 and retain serde_json's recursion guard. The
+byte check follows the VM intrinsic: it cannot cap intermediate scratch space.
+Unknown script objects go straight to the captured stringify: the embedding API
+cannot rule out a Proxy without potentially triggering observable traps. For
+`call_prepared_event_json`, a returned object identical to the freshly built
+ordinary input can use direct reads. The limits of 32 own keys and 1024 UTF-16
+units per key or string are fast-path admission checks after enumeration, not
+preallocation limits for Oxide. Reserved `$serde_json::private::` keys always
+use stringify and serde_json decoding. Check the prototype chain before looking
+for `toJSON`, read only descriptors, and fall back for hooks, accessors, nested
+objects, unusual strings or numbers and large results. Arrays always use the
+intrinsic so holes, inherited indices and element getters keep their semantics.
 
 ## Mod order and services
 
@@ -57,12 +102,25 @@ provenance separately, especially for native shader data.
 - Intersect manifest requests with user grants. Check capabilities on every
   operation. Register names under `owner:path` and freeze the registry before
   runtime. Patches run low to high priority, events high to low; ties preserve
-  registration order. Stage external effects so a failed callback cannot leave
+  registration order. Verify the owner and `Capability::Events`, use `try_subscribe`
+  to cap total registrations, and resolve `JsError::Pending` before dispatch.
+  Use lazy dispatch to skip inactive topics. Only batch
+  explicitly read-only observers; each chunk runs in priority order and a fault
+  disables that owner for subsequent chunks. Bound item bytes separately.
+  Stage external effects so a failed callback cannot leave
   partially applied changes.
 - The provider needs `services.export`; the consumer needs `services.use` and
   a declared dependency. Check service versions independently of package versions.
   Run each call with the provider's permissions and budget, never the caller's.
 - Copy only the visible byte range of typed arrays; never share VM handles.
   Each direction allows one JSON value (256 KiB, depth eight) and up to 16 buffers
-  totaling 4 MiB. Keep `CallGuard` active across the full synchronous chain.
+  totaling 4 MiB. `ServicePayload::validate` needs no full JSON output buffer
+  on success and stops serialization at the first over-quota write. Keep `CallGuard` active across the full synchronous chain.
   Reject reentry or more than eight active owners; unwind on both success and error.
+- Keep `ModProfiler` outside replay state. Record ticks explicitly. Percentiles
+  use nearest rank over recent calls; totals, faults, maximum and strict budget
+  overruns accumulate until reset. Excess series and labels longer than 192 bytes
+  drop observations, not events. No timing is exposed to scripts.
+
+Run `python3 scripts/mod-perf.py` from the checkout for five paired release runs
+against the pinned pre-optimization commit. Results go to `target/mod-opt/`.

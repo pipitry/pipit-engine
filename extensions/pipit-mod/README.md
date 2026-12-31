@@ -36,6 +36,24 @@ Use `pipit_engine::r#mod` when importing through the facade’s `mod` feature. A
 
 See [mod loading and script isolation](https://github.com/pipitry/pipit-engine/blob/main/docs/state.md).
 
+## Dispatch without speculative work
+
+Authenticate the owner and check `Capability::Events` before registering. Both
+`EventHub` and `BatchEventBus` offer `try_subscribe` with a total listener limit;
+`subscribe` alone imposes none. Resolve pending JS modules before dispatch.
+Use `EventHub::dispatch_lazy` to construct a mutable payload only when a listener
+is active. Each successful listener commits its trial, including cancellation.
+For observation only, `dispatch_readonly` borrows one payload; `BatchEventBus<T, H>`
+queues up to 1024 items by default (4096 maximum). Call `push_if_active`, then
+`flush` or `flush_chunked` at a deterministic tick boundary. A zero chunk size
+returns an error without draining. Item count does not limit encoded bytes.
+
+`ServicePayload::validate` needs no complete JSON output buffer on success and
+stops serialization at the first write exceeding the byte quota.
+
+`ModProfiler` and the optional profiled dispatch methods collect host-only
+latencies. Never branch simulation logic on timings or expose them to mods.
+
 ## License
 
 [MITNC-1.0](https://github.com/pipitry/pipit-engine/blob/main/LICENSE) · MIT + NO CLAUDE License.

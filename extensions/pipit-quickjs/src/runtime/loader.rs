@@ -3,7 +3,7 @@ use super::vm::{
 };
 use crate::{Bundle, JsError, bundle, engine, names};
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
@@ -14,6 +14,7 @@ pub struct VirtualModuleLoader {
     sources: Rc<RefCell<BTreeMap<String, String>>>,
     native: Rc<RefCell<BTreeSet<String>>>,
     denied: Rc<RefCell<Option<JsError>>>,
+    closed: Rc<OnceCell<JsError>>,
 }
 
 impl VirtualModuleLoader {
@@ -71,6 +72,9 @@ impl VirtualModuleLoader {
             .extend(records.iter().map(|(k, v)| (k.clone(), v.source.clone())));
         Ok(())
     }
+    pub(super) fn close(&self, error: JsError) {
+        self.closed.get_or_init(|| error);
+    }
     pub(super) fn take_denied(&self) -> Option<JsError> {
         self.denied.take()
     }
@@ -91,6 +95,11 @@ impl ModuleLoader for VirtualModuleLoader {
         request: &str,
         _: &ModuleImportAttributes,
     ) -> Result<String, Value> {
+        // Dynamic imports bypass eval_module. Stop them before Oxide consults
+        // its own module cache, which may still hold half-evaluated records.
+        if let Some(error) = self.closed.get() {
+            return Err(self.reject(scope, error.clone()));
+        }
         // Only an engine-generated wrapper can reference the private namespace sink.
         if let Some(entry) = from.strip_prefix(":entry:")
             && (request == ":capture" || request == entry)

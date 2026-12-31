@@ -122,6 +122,10 @@ impl<T> Registry<T> {
             .filter_map(move |(k, v)| v.contains(id).then_some(k))
     }
 }
+/// Records the first callback error or panic per owner and skips that owner
+/// thereafter. Check [Self::fault] or [Self::failures] after dispatch. Resolve
+/// `JsError::Pending` in the host (drain jobs and retry preparation) *before*
+/// dispatch: returning it as a callback error disables the owner too.
 #[derive(Default, Debug)]
 pub struct FaultIsolator(BTreeMap<String, ModError>);
 impl FaultIsolator {
@@ -137,6 +141,7 @@ impl FaultIsolator {
     pub fn disable(&mut self, id: &str, error: ModError) {
         self.0.entry(id.into()).or_insert(error);
     }
+    /// Some on success; None for a disabled owner or a newly recorded fault.
     pub fn run<T>(&mut self, id: &str, body: impl FnOnce() -> Result<T>) -> Option<T> {
         if self.disabled(id) {
             return None;
@@ -148,50 +153,6 @@ impl FaultIsolator {
             Err(e) => {
                 self.disable(id, e);
                 None
-            }
-        }
-    }
-}
-#[derive(Clone, Debug)]
-pub struct Event<T> {
-    pub payload: T,
-    cancelled: bool,
-}
-impl<T> Event<T> {
-    pub fn new(payload: T) -> Self {
-        Self {
-            payload,
-            cancelled: false,
-        }
-    }
-    pub fn cancel(&mut self) {
-        self.cancelled = true
-    }
-    pub fn cancelled(&self) -> bool {
-        self.cancelled
-    }
-}
-#[derive(Default)]
-pub struct EventBus<H>(Vec<(Priority, String, H)>);
-impl<H> EventBus<H> {
-    pub fn subscribe(&mut self, id: &str, priority: Priority, handler: H) {
-        let index = self.0.partition_point(|p| p.0 <= priority);
-        self.0.insert(index, (priority, id.into(), handler));
-    }
-    /// Mutations and cancellation are committed together, only on success.
-    pub fn dispatch<T: Clone>(
-        &self,
-        event: &mut Event<T>,
-        faults: &mut FaultIsolator,
-        mut call: impl FnMut(&str, &H, &mut Event<T>) -> Result<()>,
-    ) {
-        for (_, id, handler) in &self.0 {
-            if event.cancelled {
-                break;
-            }
-            let mut trial = event.clone();
-            if faults.run(id, || call(id, handler, &mut trial)).is_some() {
-                *event = trial
             }
         }
     }

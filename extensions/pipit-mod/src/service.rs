@@ -58,10 +58,18 @@ impl ServicePayload {
         Self { value, buffers }
     }
 
+    /// Success needs no complete JSON output buffer. Serialization stops at
+    /// the first write that would exceed the compact JSON byte quota.
     pub fn validate(&self) -> Result<()> {
         check_depth(&self.value, 0)?;
-        let json_bytes = serde_json::to_vec(&self.value).map_err(invalid)?.len();
-        if json_bytes > MAX_SERVICE_JSON_BYTES || self.buffers.len() > MAX_SERVICE_BUFFERS {
+        serde_json::to_writer(LimitedCounter(0), &self.value).map_err(|error| {
+            if error.is_io() {
+                ModError::Quota
+            } else {
+                invalid(error)
+            }
+        })?;
+        if self.buffers.len() > MAX_SERVICE_BUFFERS {
             return Err(ModError::Quota);
         }
         let mut total = 0usize;
@@ -71,6 +79,23 @@ impl ServicePayload {
         if total > MAX_SERVICE_BUFFER_BYTES {
             return Err(ModError::Quota);
         }
+        Ok(())
+    }
+}
+
+// The only I/O error this sink produces is crossing the inclusive quota.
+struct LimitedCounter(usize);
+
+impl std::io::Write for LimitedCounter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > MAX_SERVICE_JSON_BYTES - self.0 {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
 }
@@ -256,6 +281,34 @@ impl CallGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counter_matches_compact_json_at_the_boundary() {
+        for mut value in [
+            serde_json::json!({"嵌套":[true, null, {}, [1, -2.5]], "pad":""}),
+            serde_json::json!({"escaped":"\n\t\\\"\u{0001}💡", "pad":""}),
+        ] {
+            let base = serde_json::to_vec(&value).unwrap().len();
+            for n in [base, MAX_SERVICE_JSON_BYTES, MAX_SERVICE_JSON_BYTES + 1] {
+                value["pad"] = Json::String("x".repeat(n - base));
+                assert_eq!(serde_json::to_vec(&value).unwrap().len(), n);
+                let mut counter = LimitedCounter(0);
+                let result = serde_json::to_writer(&mut counter, &value);
+                let expected = if n <= MAX_SERVICE_JSON_BYTES {
+                    result.unwrap();
+                    assert_eq!(counter.0, n);
+                    Ok(())
+                } else {
+                    assert!(result.unwrap_err().is_io());
+                    Err(ModError::Quota)
+                };
+                assert_eq!(
+                    ServicePayload::new(value.clone(), vec![]).validate(),
+                    expected
+                );
+            }
+        }
+    }
 
     fn manifest(id: &str, caps: &[Capability]) -> Manifest {
         Manifest {
