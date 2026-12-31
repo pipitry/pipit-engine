@@ -39,6 +39,7 @@ fn next_realm_id() -> Result<u64, JsError> {
 enum Evaluation {
     Waiting(ObjectRef),
     Ready(ObjectRef),
+    Failed(JsError),
 }
 
 pub struct JsRuntime {
@@ -117,6 +118,8 @@ impl JsRuntime {
         })
     }
 
+    // A host turn shares interrupt_polls and timeout across potentially many
+    // Oxide API entries. Oxide's own safepoint countdown is entry-local.
     fn turn<T>(
         &self,
         name: &str,
@@ -133,6 +136,9 @@ impl JsRuntime {
                 self.failed.set(true);
                 JsError::Host("engine or host callback panicked; discard realm".into())
             })?;
+        if matches!(result, Err(RuntimeError::Poisoned)) {
+            self.failed.set(true);
+        }
         let denied = self.loader.take_denied();
         if self.services.expired() {
             return Err(JsError::Timeout);
@@ -202,56 +208,74 @@ impl JsRuntime {
         })
     }
 
-    /// Returns the live namespace. On top-level await, drain jobs then retry;
-    /// neither the entry nor its dependencies are evaluated twice.
+    /// Returns the live namespace. On top-level await, drain jobs then retry.
+    /// Missing imports may be mounted and retried before evaluation starts.
+    /// An interrupted evaluation is terminal: rebuild the graph in a new realm.
     pub fn eval_module(&mut self, name: &str) -> Result<Value, JsError> {
         if self.failed.get() {
             return Err(JsError::Host("discard failed realm".into()));
         }
-        let promise = match self.evaluations.get(name) {
+        let state = match self.evaluations.get(name) {
             Some(Evaluation::Ready(namespace)) => return Ok(Value::Object(namespace.clone())),
-            Some(Evaluation::Waiting(promise)) => promise.clone(),
+            Some(Evaluation::Failed(error)) => return Err(error.clone()),
+            Some(Evaluation::Waiting(promise)) => self.module_state(name, promise),
             None => {
                 if !self.loader.has(name) {
                     return Err(JsError::ForbiddenImport(name.into()));
                 }
-                // Only validated ASCII module names can enter these string literals.
-                let source = format!(
-                    "import {{capture}} from ':capture'; import * as ns from '{name}'; capture('{name}', ns);"
-                );
-                let promise = self.turn(name, |cx| {
-                    let module =
-                        cx.compile_module_with_filename(&source, &format!(":entry:{name}"))?;
-                    cx.execute_module(&module)
-                })?;
-                let Value::Object(promise) = promise else {
-                    return Err(JsError::Host("module promise".into()));
-                };
-                self.evaluations
-                    .insert(name.into(), Evaluation::Waiting(promise.clone()));
-                promise
+                match self.start_module(name) {
+                    Ok(promise) => self.module_state(name, &promise),
+                    // Static load precedes evaluation. Oxide evicts incomplete
+                    // load records, so a later grant can safely unblock these.
+                    Err(e @ (JsError::ForbiddenImport(_) | JsError::MissingModule(_))) => {
+                        return Err(e);
+                    }
+                    Err(e) => Err(e),
+                }
             }
+        }
+        .unwrap_or_else(Evaluation::Failed);
+        let result = match &state {
+            Evaluation::Waiting(_) => Err(JsError::Pending(name.into())),
+            Evaluation::Ready(ns) => Ok(Value::Object(ns.clone())),
+            Evaluation::Failed(error) => Err(error.clone()),
         };
+        self.evaluations.insert(name.into(), state);
+        result
+    }
+
+    fn start_module(&self, name: &str) -> Result<ObjectRef, JsError> {
+        // Only validated ASCII module names can enter these string literals.
+        let source = format!(
+            "import {{capture}} from ':capture'; import * as ns from '{name}'; capture('{name}', ns);"
+        );
+        let promise = self.turn(name, |cx| {
+            let module = cx.compile_module_with_filename(&source, &format!(":entry:{name}"))?;
+            cx.execute_module(&module)
+        })?;
+        match promise {
+            Value::Object(promise) => Ok(promise),
+            _ => Err(JsError::Host("module promise".into())),
+        }
+    }
+
+    fn module_state(&self, name: &str, promise: &ObjectRef) -> Result<Evaluation, JsError> {
         let state = self
-            .turn(name, |cx| cx.promise_snapshot(&promise))?
+            .turn(name, |cx| cx.promise_snapshot(promise))?
             .ok_or_else(|| JsError::Host("module promise".into()))?;
         match state.state() {
-            PromiseState::Pending => Err(JsError::Pending(name.into())),
+            PromiseState::Pending => Ok(Evaluation::Waiting(promise.clone())),
             PromiseState::Rejected => Err(engine::error(
                 self.context.runtime(),
                 name,
                 RuntimeError::Exception(state.result().clone()),
             )),
-            PromiseState::Fulfilled => {
-                let ns = self
-                    .namespaces
-                    .borrow_mut()
-                    .remove(name)
-                    .ok_or_else(|| JsError::Host("missing namespace".into()))?;
-                self.evaluations
-                    .insert(name.into(), Evaluation::Ready(ns.clone()));
-                Ok(Value::Object(ns))
-            }
+            PromiseState::Fulfilled => self
+                .namespaces
+                .borrow_mut()
+                .remove(name)
+                .map(Evaluation::Ready)
+                .ok_or_else(|| JsError::Host("missing namespace".into())),
         }
     }
     pub fn prepare_global(&self, name: &str) -> Result<PreparedCall, JsError> {
@@ -310,9 +334,11 @@ impl JsRuntime {
         };
         self.turn(module, |cx| call(cx, &ns, export, args))
     }
-    /// Run at most max_jobs FIFO jobs, sharing one interrupt and time budget.
+    /// Run at most max_jobs FIFO jobs, sharing the host interrupt_polls and
+    /// timeout budget. Oxide does not identify the owner of an aborted job:
+    /// after a resource interruption, all still-pending evaluations fail closed.
     pub fn drain_jobs(&mut self, max_jobs: usize) -> Result<usize, JsError> {
-        self.turn("jobs", |cx| {
+        let result = self.turn("jobs", |cx| {
             let mut ran = 0;
             while ran < max_jobs
                 && !self.services.expired()
@@ -321,7 +347,28 @@ impl JsRuntime {
                 ran += 1;
             }
             Ok(ran)
-        })
+        });
+        if let Err(
+            error @ (JsError::BudgetExceeded
+            | JsError::Timeout
+            | JsError::MemoryLimit
+            | JsError::StackOverflow),
+        ) = &result
+        {
+            for state in self.evaluations.values_mut() {
+                if let Evaluation::Waiting(promise) = state {
+                    // Snapshot only; no JS. Preserve already settled promises
+                    // (including ordinary rejection) for the next eval_module.
+                    match self.context.promise_snapshot(promise) {
+                        Ok(Some(snapshot)) if snapshot.state() != PromiseState::Pending => continue,
+                        Err(RuntimeError::Poisoned) => self.failed.set(true),
+                        _ => {}
+                    }
+                    *state = Evaluation::Failed(error.clone());
+                }
+            }
+        }
+        result
     }
 }
 
@@ -337,4 +384,23 @@ fn callable(cx: &Context, target: &ObjectRef, name: &str) -> JsResult<vm::Callab
 }
 fn call(cx: &Context, target: &ObjectRef, name: &str, args: &[Value]) -> JsResult<Value> {
     cx.call(&callable(cx, target, name)?, Value::Undefined, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poisoned_turn_invalidates_even_ready_namespaces() -> Result<(), JsError> {
+        let mut vm = JsRuntime::new(Default::default())?;
+        vm.mount_module("mod:ready", "export const x=1")?;
+        vm.eval_module("mod:ready")?;
+        assert!(
+            vm.turn::<()>("poison", |_| Err(RuntimeError::Poisoned))
+                .is_err()
+        );
+        assert!(matches!(vm.eval_module("mod:ready"), Err(JsError::Host(_))));
+        assert!(matches!(vm.eval_script("next", "1"), Err(JsError::Host(_))));
+        Ok(())
+    }
 }

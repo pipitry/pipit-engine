@@ -96,6 +96,82 @@ fn uncatchable_interrupt_recovery_jobs_and_timeout() {
 }
 
 #[test]
+fn interrupted_module_is_terminal_on_entry_and_resume() -> Result<(), JsError> {
+    for prefix in ["", "await 0;"] {
+        let mut vm = JsRuntime::new(SandboxLimits {
+            interrupt_polls: 8,
+            ..Default::default()
+        })?;
+        vm.eval_script("setup", "globalThis.runs=0")?;
+        vm.mount_module(
+            "mod:dep",
+            &format!("++runs; {prefix} while(true){{}} export function read(){{return 1}}"),
+        )?;
+        vm.mount_module("mod:entry", "export {read} from './dep'")?;
+        let entry = "mod:entry";
+        if prefix.is_empty() {
+            assert_eq!(vm.eval_module(entry), Err(JsError::BudgetExceeded));
+        } else {
+            assert_eq!(vm.eval_module(entry), Err(JsError::Pending(entry.into())));
+            assert_eq!(vm.drain_jobs(8), Err(JsError::BudgetExceeded));
+        }
+        for _ in 0..2 {
+            assert_eq!(vm.eval_module(entry), Err(JsError::BudgetExceeded));
+            assert_eq!(
+                vm.call_export(entry, "read", &[]),
+                Err(JsError::BudgetExceeded)
+            );
+            assert_eq!(
+                vm.prepare_export(entry, "read").unwrap_err(),
+                JsError::BudgetExceeded
+            );
+        }
+        assert_eq!(vm.eval_script("after", "runs")?, Value::Int(1));
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_partial_drains_settle_success_and_rejection_once() -> Result<(), JsError> {
+    let mut vm = vm();
+    vm.mount_module(
+        "mod:ok",
+        "globalThis.calls=1; await 1; await 2; ++calls; export function read(){return calls}",
+    )?;
+    for _ in 0..2 {
+        assert_eq!(
+            vm.eval_module("mod:ok"),
+            Err(JsError::Pending("mod:ok".into()))
+        );
+        assert_eq!(vm.drain_jobs(1)?, 1);
+    }
+    vm.drain_jobs(10)?;
+    assert_eq!(vm.call_export("mod:ok", "read", &[])?, Value::Int(2));
+    vm.mount_module("mod:no", "await Promise.reject(Error('TLA rejected'))")?;
+    assert!(matches!(vm.eval_module("mod:no"), Err(JsError::Pending(_))));
+    vm.drain_jobs(10)?;
+    for _ in 0..2 {
+        assert!(
+            matches!(vm.eval_module("mod:no"), Err(JsError::Exception { message, .. }) if message.contains("TLA rejected"))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn mounting_a_missing_static_dependency_can_unblock_loading() -> Result<(), JsError> {
+    let mut vm = vm();
+    vm.mount_module("mod:entry", "export {read} from './late'")?;
+    assert_eq!(
+        vm.eval_module("mod:entry"),
+        Err(JsError::ForbiddenImport("mod:late".into()))
+    );
+    vm.mount_module("mod:late", "export function read(){return 42}")?;
+    assert_eq!(vm.call_export("mod:entry", "read", &[])?, Value::Int(42));
+    Ok(())
+}
+
+#[test]
 fn reserved_heap_and_stack_caps_are_fallible() {
     assert!(matches!(
         JsRuntime::new(SandboxLimits {
