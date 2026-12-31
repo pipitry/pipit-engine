@@ -7,7 +7,7 @@ use std::{cell::Cell, hint::black_box, time::Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const TOPICS: [&str; 3] = ["pre", "hit", "post"];
-const HANDLER: &str = "function handle(key, e) { e.damage = e.damage | 0; return e }";
+const HANDLER: &str = "function handle(key, e) { e.damage += (e.id & 7) + key.length; return e }";
 const OBSERVE: &str = "function observe(key, e) {
     if (!Array.isArray(e)) return e.damage;
     let sum = 0; for (const item of e) sum += item.damage; return sum;
@@ -15,6 +15,14 @@ const OBSERVE: &str = "function observe(key, e) {
 
 fn payload(i: usize) -> Value {
     json!({"id":i,"damage": 7})
+}
+
+fn check_payload(value: &Value, id: usize) {
+    // All 24 listeners receive their own owner name (mod-0 through mod-23).
+    let damage = 7 + 24 * (id & 7) + 10 * 5 + 14 * 6;
+    assert_eq!(value.as_object().map(|m| m.len()), Some(2));
+    assert_eq!(value["id"], id);
+    assert_eq!(value["damage"], damage);
 }
 
 fn timed(run: &mut impl FnMut() -> Result<usize>) -> Result<(u128, usize)> {
@@ -105,7 +113,7 @@ fn callbacks(compare_guard: bool) -> Result<()> {
                                 Ok(())
                             },
                         );
-                        assert_eq!(event.payload["damage"], 7);
+                        check_payload(&event.payload, i);
                         black_box(event);
                     }
                     continue;
@@ -120,11 +128,11 @@ fn callbacks(compare_guard: bool) -> Result<()> {
                         calls += 1;
                         Ok(())
                     });
-                    assert_eq!(event.payload["damage"], 7);
+                    check_payload(&event.payload, i);
                     black_box(event);
                 }
             }
-            assert_eq!(calls, 4608, "{:?}", old_faults);
+            assert_eq!(calls, 4608, "{:?} {:?}", old_faults, reference_faults);
             Ok(calls)
         },
         || {
@@ -138,7 +146,7 @@ fn callbacks(compare_guard: bool) -> Result<()> {
                         calls += 1;
                         Ok(())
                     });
-                    assert_eq!(event.payload["damage"], 7);
+                    check_payload(&event.payload, i);
                     black_box(event);
                 }
             }
@@ -201,6 +209,18 @@ fn disabled() -> Result<()> {
     let clones = Cell::new(0);
     let mut before = old_mod::Event::new(Counted(&clones, payload(0)));
     let mut after = new_mod::Event::new(Counted(&clones, payload(0)));
+    for _ in 0..192 {
+        old.dispatch(&mut before, &mut a, |_, _, _| unreachable!());
+    }
+    assert_eq!(clones.replace(0), 4608);
+    for _ in 0..192 {
+        new.dispatch(&mut after, &mut b, |_, _, _| unreachable!());
+    }
+    assert_eq!(clones.get(), 0);
+
+    // Measure plain payloads, not the clone instrumentation above.
+    let mut before = old_mod::Event::new(payload(0));
+    let mut after = new_mod::Event::new(payload(0));
     paired(
         "disabled-4608",
         1000,
@@ -208,14 +228,12 @@ fn disabled() -> Result<()> {
             for _ in 0..192 {
                 old.dispatch(black_box(&mut before), &mut a, |_, _, _| unreachable!());
             }
-            assert_eq!(clones.replace(0), 4608);
             Ok(0)
         },
         || {
             for _ in 0..192 {
                 new.dispatch(black_box(&mut after), &mut b, |_, _, _| unreachable!());
             }
-            assert_eq!(clones.replace(0), 0);
             Ok(0)
         },
     )
@@ -269,12 +287,11 @@ fn observations() -> Result<()> {
     )
 }
 
-fn service(kib: usize) -> Result<()> {
-    let s = Value::String("x".repeat(1024 * kib - 2));
+fn service(name: &str, s: Value) -> Result<()> {
     let old = old_mod::ServicePayload::new(s.clone(), vec![]);
     let new = new_mod::ServicePayload::new(s, vec![]);
     paired(
-        &format!("service-{kib}KiB"),
+        name,
         5000,
         || {
             black_box(&old).validate()?;
@@ -293,6 +310,23 @@ fn main() -> Result<()> {
     no_listeners()?;
     disabled()?;
     observations()?;
-    service(16)?;
-    service(128)
+    for kib in [16, 128] {
+        service(
+            &format!("service-{kib}KiB"),
+            Value::String("x".repeat(1024 * kib - 2)),
+        )?;
+    }
+    let entries: Vec<_> = (0..128)
+        .map(|i| {
+            json!({
+                "id": i, "name": "击中🎮", "active": i % 2 == 0,
+                "tags": ["line\nbreak", "\"quote\"", "path\\file", null],
+                "position": [i, 1.25, -2],
+            })
+        })
+        .collect();
+    service(
+        "service-mixed-128",
+        json!({"topic":"事件", "entries": entries}),
+    )
 }

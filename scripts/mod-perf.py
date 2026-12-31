@@ -76,11 +76,22 @@ def quantiles(samples):
     return [ordered[(len(samples) * p + 99) // 100 - 1] for p in (50, 95, 99)]
 
 
-def summary(runs):
-    lines = [f'# Mod paired release benchmark vs {BASE}', '',
+def provenance():
+    def read(*args):
+        return subprocess.check_output(args, text=True).strip()
+
+    target = next(line.removeprefix('host: ') for line in read('rustc', '-vV').splitlines()
+                  if line.startswith('host: '))
+    return [f"HEAD: {read('git', 'rev-parse', 'HEAD')}", f'Base: {BASE}',
+            'Worktree: ' + ('dirty' if read('git', 'status', '--porcelain') else 'clean'),
+            f"Toolchain: {read('rustc', '-V')}", f'Target: {target}']
+
+
+def summary(runs, metadata):
+    lines = ['# Mod paired release benchmark', '', *metadata, '',
              'Single thread, five processes, 12 warmup pairs per case. Alternate AB/BA within each run and reverse starting order each run.',
              'Nearest rank in µs per step or operation. CSV rows: case, old ns, new ns. One operation per timing, including service validation.',
-             'Median rows are medians of five process quantiles and ratios, not pooled. Ratios are old/new; >1 is faster.',
+             'Median rows are medians of five process quantiles and ratios, not pooled. Ratios are old/new; >1 is faster. A zero denominator makes the ratio and its five-run median N/A.',
              'event-read-4608 isolates the production guarded read vs captured stringify within the optimized keyed bridge.', '',
              '| Case | Run | N | Old P50/P95/P99 (µs) | New P50/P95/P99 (µs) | Speedup P50/P95/P99 |',
              '|---|---:|---:|---:|---:|---:|']
@@ -88,17 +99,19 @@ def summary(runs):
         stats = []
         for index, data in enumerate(runs, 1):
             old, new = map(quantiles, data[case])
-            ratios = [a / b for a, b in zip(old, new)]
+            ratios = [a / b if b else None for a, b in zip(old, new)]
             row = old + new + ratios
             stats.append(row)
             lines.append(format_row(case, index, len(data[case][0]), row))
-        lines.append(format_row(case, 'median', '-', list(map(statistics.median, zip(*stats)))))
+        medians = [None if None in column else statistics.median(column) for column in zip(*stats)]
+        lines.append(format_row(case, 'median', '-', medians))
     return '\n'.join(lines) + '\n'
 
 
 def format_row(case, index, count, values):
     def triple(start, decimals):
-        return ' / '.join(f'{v:.{decimals}f}' for v in values[start:start+3])
+        return ' / '.join('N/A' if v is None else f'{v:.{decimals}f}'
+                          for v in values[start:start+3])
     return f'| {case} | {index} | {count} | {triple(0, 3)} | {triple(3, 3)} | {triple(6, 2)} |'
 
 
@@ -107,11 +120,12 @@ if __name__ == '__main__':
     os.environ.pop('CARGO_TARGET_DIR', None)
     os.environ['SDL_AUDIO_DRIVER'] = 'dummy'
     OUT.mkdir(parents=True, exist_ok=True)
+    metadata = provenance()
     build()
     results = []
     for i in range(1, 6):
         results.append(run(i))
         print(f'Completed process {i}/5', flush=True)
-    report = summary(results)
+    report = summary(results, metadata)
     (OUT / 'bench-summary.md').write_text(report)
     print(report)
