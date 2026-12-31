@@ -38,6 +38,22 @@ assert_eq!(next, Value::Int(42));
 
 Create a separate runtime for each trust domain. Modules in one runtime share its capabilities. See [bundle loading and host limits](https://github.com/pipitry/pipit-engine/blob/main/docs/state.md).
 
+## Repeated callbacks
+
+`prepare_global` and `prepare_export` capture the current function in a
+realm-local `PreparedCall`. Use `call_prepared` with VM values and `string_value`
+for a string key. Use ordinary calls when the binding can change. Fulfilled
+module namespaces stay live; pending modules still require job draining.
+
+With `serde`, `json_to_js` builds plain data directly. For a single shared
+budget use `call_prepared_event_json` (key and JSON event, returning JSON),
+`call_prepared_with_key_json` (key and JSON payload, typed result),
+`call_prepared_value_json` (JSON arguments) or `call_prepared_json` (arbitrary
+Serialize arguments, preserving JSON wire order and numeric spelling).
+`js_to_json` and these calls use the original stringify intrinsic for unknown
+objects. Only the event variant can directly read a returned, identity-checked
+flat input object, without speculative getter or proxy reads. See the [limits](https://github.com/pipitry/pipit-engine/blob/main/docs/state.md).
+
 ## License
 
 [MITNC-1.0](https://github.com/pipitry/pipit-engine/blob/main/LICENSE) · MIT + NO CLAUDE License.

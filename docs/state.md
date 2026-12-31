@@ -46,6 +46,25 @@ checked at safe points, not on every instruction. A VM budget does not cap host
 allocations, native callbacks, compiler scratch memory or process RSS. If you
 need hard isolation, run scripts in a separately constrained process.
 
+Prepared calls pin a function, not its global or export binding. Re-prepare
+on rebinding. In the serde feature, prepared JSON calls check realm identity
+before processing inputs, and share one poll and timeout budget across conversion,
+execution and result decoding. For existing JSON trees use the value or keyed
+variant: these define own data properties even for `__proto__`. Generic serde
+uses the original parser to preserve field order, f32 and wide integer spelling.
+New calls accept up to 4096 arguments and 16 MiB of input (compact JSON for
+generic arguments, or 16 bytes per node plus UTF-8 keys and strings for direct
+data). Container depth follows native depth, clamped to 1–64. The new output
+paths limit JSON to 16 MiB UTF-8 and retain serde_json's recursion guard. The
+byte check follows the VM intrinsic: it cannot cap intermediate scratch space.
+Unknown script objects go straight to the captured stringify: the embedding API
+cannot rule out a Proxy without potentially triggering observable traps. For
+`call_prepared_event_json`, a returned object identical to the freshly built
+ordinary input can use direct reads. Check the prototype chain before looking
+for `toJSON`, read only descriptors, and fall back for hooks, accessors, nested
+objects, unusual strings or numbers and large results. Arrays always use the
+intrinsic so holes, inherited indices and element getters keep their semantics.
+
 ## Mod order and services
 
 Parse a TOML or JSON `Manifest` and supply package identities to `ModLoader::resolve`.
@@ -57,7 +76,10 @@ provenance separately, especially for native shader data.
 - Intersect manifest requests with user grants. Check capabilities on every
   operation. Register names under `owner:path` and freeze the registry before
   runtime. Patches run low to high priority, events high to low; ties preserve
-  registration order. Stage external effects so a failed callback cannot leave
+  registration order. Use lazy dispatch to skip inactive topics. Only batch
+  explicitly read-only observers; each chunk runs in priority order and a fault
+  disables that owner for subsequent chunks. Bound item bytes separately.
+  Stage external effects so a failed callback cannot leave
   partially applied changes.
 - The provider needs `services.export`; the consumer needs `services.use` and
   a declared dependency. Check service versions independently of package versions.
@@ -66,3 +88,10 @@ provenance separately, especially for native shader data.
   Each direction allows one JSON value (256 KiB, depth eight) and up to 16 buffers
   totaling 4 MiB. Keep `CallGuard` active across the full synchronous chain.
   Reject reentry or more than eight active owners; unwind on both success and error.
+- Keep `ModProfiler` outside replay state. Record ticks explicitly. Percentiles
+  use nearest rank over recent calls; totals, faults, maximum and strict budget
+  overruns accumulate until reset. Excess series and labels longer than 192 bytes
+  drop observations, not events. No timing is exposed to scripts.
+
+Run `python3 scripts/mod-perf.py` from the checkout for five paired release runs
+against the pinned pre-optimization commit. Results go to `target/mod-opt/`.

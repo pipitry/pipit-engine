@@ -1,11 +1,13 @@
 //! Single-threaded runtime. Each instance owns a distinct heap and realm.
 mod host;
+#[cfg(feature = "serde")]
+mod json;
 mod loader;
 mod transfer;
 
 use crate::{Bundle, JsError, SandboxLimits, bundle, engine};
 use quickjs_oxide::engine::api::core as vm;
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Mutex};
 use vm::{Context, FunctionOptions, ObjectRef, PromiseState, Runtime, RuntimeConfig, RuntimeError};
 
 pub use host::{LogEntry, LogLevel, PipitHost};
@@ -15,15 +17,42 @@ pub use vm::{HostFunction, JsResult, JsString, NativeErrorKind, Scope, TypedArra
 /// Oxide has exactly one realm per runtime. Create a separate instance per trust domain.
 pub type JsRealm = JsRuntime;
 
+/// A snapshot of a function binding, valid only in its originating realm.
+/// Re-prepare after replacing the global or live module export.
+#[derive(Clone, Debug)]
+pub struct PreparedCall {
+    realm_id: u64,
+    function: vm::CallableRef,
+}
+
+fn next_realm_id() -> Result<u64, JsError> {
+    static NEXT: Mutex<u64> = Mutex::new(0);
+    let mut next = NEXT
+        .lock()
+        .map_err(|_| JsError::Host("realm id unavailable".into()))?;
+    *next = next
+        .checked_add(1)
+        .ok_or_else(|| JsError::Host("realm id exhaustion".into()))?;
+    Ok(*next)
+}
+
+enum Evaluation {
+    Waiting(ObjectRef),
+    Ready(ObjectRef),
+}
+
 pub struct JsRuntime {
+    realm_id: u64,
     context: Context,
     services: host::Services,
     loader: VirtualModuleLoader,
     namespaces: Rc<RefCell<BTreeMap<String, ObjectRef>>>,
-    evaluations: BTreeMap<String, ObjectRef>,
+    evaluations: BTreeMap<String, Evaluation>,
     failed: std::cell::Cell<bool>,
     #[cfg(feature = "serde")]
-    json: transfer::Json,
+    json: json::Json,
+    #[cfg(feature = "serde")]
+    transfer_depth: u32,
 }
 
 impl JsRuntime {
@@ -38,6 +67,8 @@ impl JsRuntime {
         config.options.heap.max_bytes = host.limits.memory_bytes;
         config.options.stack_limit = host.limits.stack_registers;
         config.options.native_depth_limit = host.limits.native_depth;
+        #[cfg(feature = "serde")]
+        let transfer_depth = host.limits.native_depth.clamp(1, 64);
         let services = host::Services::new(host);
         let runtime =
             Runtime::try_with_host_config(services.clone(), config).map_err(|e| match e {
@@ -73,7 +104,10 @@ impl JsRuntime {
             .map_err(report)?;
         Ok(Self {
             #[cfg(feature = "serde")]
-            json: transfer::Json::new(&context).map_err(report)?,
+            json: json::Json::new(&context).map_err(report)?,
+            realm_id: next_realm_id()?,
+            #[cfg(feature = "serde")]
+            transfer_depth,
             context,
             services,
             loader,
@@ -171,25 +205,35 @@ impl JsRuntime {
     /// Returns the live namespace. On top-level await, drain jobs then retry;
     /// neither the entry nor its dependencies are evaluated twice.
     pub fn eval_module(&mut self, name: &str) -> Result<Value, JsError> {
-        if !self.loader.has(name) {
-            return Err(JsError::ForbiddenImport(name.into()));
+        if self.failed.get() {
+            return Err(JsError::Host("discard failed realm".into()));
         }
-        if !self.evaluations.contains_key(name) {
-            // Only validated ASCII module names can enter these string literals.
-            let source = format!(
-                "import {{capture}} from ':capture'; import * as ns from '{name}'; capture('{name}', ns);"
-            );
-            let promise = self.turn(name, |cx| {
-                let module = cx.compile_module_with_filename(&source, &format!(":entry:{name}"))?;
-                cx.execute_module(&module)
-            })?;
-            let Value::Object(promise) = promise else {
-                return Err(JsError::Host("module promise".into()));
-            };
-            self.evaluations.insert(name.into(), promise);
-        }
+        let promise = match self.evaluations.get(name) {
+            Some(Evaluation::Ready(namespace)) => return Ok(Value::Object(namespace.clone())),
+            Some(Evaluation::Waiting(promise)) => promise.clone(),
+            None => {
+                if !self.loader.has(name) {
+                    return Err(JsError::ForbiddenImport(name.into()));
+                }
+                // Only validated ASCII module names can enter these string literals.
+                let source = format!(
+                    "import {{capture}} from ':capture'; import * as ns from '{name}'; capture('{name}', ns);"
+                );
+                let promise = self.turn(name, |cx| {
+                    let module =
+                        cx.compile_module_with_filename(&source, &format!(":entry:{name}"))?;
+                    cx.execute_module(&module)
+                })?;
+                let Value::Object(promise) = promise else {
+                    return Err(JsError::Host("module promise".into()));
+                };
+                self.evaluations
+                    .insert(name.into(), Evaluation::Waiting(promise.clone()));
+                promise
+            }
+        };
         let state = self
-            .turn(name, |cx| cx.promise_snapshot(&self.evaluations[name]))?
+            .turn(name, |cx| cx.promise_snapshot(&promise))?
             .ok_or_else(|| JsError::Host("module promise".into()))?;
         match state.state() {
             PromiseState::Pending => Err(JsError::Pending(name.into())),
@@ -198,15 +242,60 @@ impl JsRuntime {
                 name,
                 RuntimeError::Exception(state.result().clone()),
             )),
-            PromiseState::Fulfilled => self
-                .namespaces
-                .borrow()
-                .get(name)
-                .cloned()
-                .map(Value::Object)
-                .ok_or_else(|| JsError::Host("missing namespace".into())),
+            PromiseState::Fulfilled => {
+                let ns = self
+                    .namespaces
+                    .borrow_mut()
+                    .remove(name)
+                    .ok_or_else(|| JsError::Host("missing namespace".into()))?;
+                self.evaluations
+                    .insert(name.into(), Evaluation::Ready(ns.clone()));
+                Ok(Value::Object(ns))
+            }
         }
     }
+    pub fn prepare_global(&self, name: &str) -> Result<PreparedCall, JsError> {
+        let function = self.turn(name, |cx| callable(cx, &cx.global_object()?, name))?;
+        Ok(PreparedCall {
+            realm_id: self.realm_id,
+            function,
+        })
+    }
+
+    pub fn prepare_export(&mut self, module: &str, export: &str) -> Result<PreparedCall, JsError> {
+        let Value::Object(ns) = self.eval_module(module)? else {
+            return Err(JsError::MissingModule(module.into()));
+        };
+        let function = self.turn(module, |cx| callable(cx, &ns, export))?;
+        Ok(PreparedCall {
+            realm_id: self.realm_id,
+            function,
+        })
+    }
+
+    fn check_call(&self, call: &PreparedCall) -> Result<(), JsError> {
+        if call.realm_id != self.realm_id || !call.function.belongs_to(self.context.runtime()) {
+            return Err(JsError::Host(
+                "prepared call belongs to another realm".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn call_prepared(&mut self, call: &PreparedCall, args: &[Value]) -> Result<Value, JsError> {
+        self.check_call(call)?;
+        self.turn("prepared", |cx| {
+            cx.call(&call.function, Value::Undefined, args)
+        })
+    }
+
+    /// A host primitive, not a VM entry. Charged to the VM when passed in.
+    pub fn string_value(&self, text: &str) -> Result<Value, JsError> {
+        JsString::try_from_utf8(text)
+            .map(Value::String)
+            .map_err(|e| engine::error(self.context.runtime(), "string", e.into()))
+    }
+
     pub fn call_global(&mut self, name: &str, args: &[Value]) -> Result<Value, JsError> {
         self.turn(name, |cx| call(cx, &cx.global_object()?, name, args))
     }
