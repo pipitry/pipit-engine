@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
 use backend::{Contents, Journal, Stream, Surface, Table};
@@ -16,6 +16,8 @@ mod mipmap;
 mod native;
 mod offscreen;
 mod pipeline;
+mod present;
+pub use present::{HostedTarget, WgpuTarget};
 mod readback;
 mod render;
 mod shader;

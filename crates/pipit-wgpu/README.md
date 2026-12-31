@@ -2,7 +2,7 @@
 
 Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文总览](https://github.com/pipitry/pipit-engine/blob/main/README.zh-CN.md) · [docs.rs](https://docs.rs/pipit-wgpu)
 
-Offscreen graphics and compute through native Metal, Vulkan and Direct3D 12 adapters.
+Offscreen graphics, compute and window presentation through native Metal, Vulkan and Direct3D 12 adapters.
 The backend implements the [pipit-gpu](https://docs.rs/pipit-gpu) device contracts.
 It never opens a window or an audio device.
 
@@ -18,7 +18,7 @@ pipit-wgpu = "0.1"
 
 | Feature | What it enables |
 | --- | --- |
-| `default` | `[]` — native offscreen graphics and compute. |
+| `default` | `[]` — native graphics, compute and hosted presentation. |
 
 ## Clear an offscreen image
 
@@ -53,6 +53,41 @@ Use DeviceIdentity when keeping resource handles across sessions.
 
 See [shader layouts](https://github.com/pipitry/pipit-engine/blob/main/docs/shaders.md)
 and the [SDL backend](https://docs.rs/pipit-sdl).
+
+## Main-thread presentation
+
+The host owns the window. For SDL, enable only `pipit-sdl/window` and keep the
+lease outside the device callback. The two backends do not depend on each other.
+
+```rust,ignore
+use pipit_sdl::window::{Window, WindowHost};
+use pipit_wgpu::*;
+
+fn show(window: &mut Window) -> Result<(), Error> {
+    let mut lease = window.native_surface()?;
+    let host = lease.host();
+    GraphicsDevice::with_surface(DeviceConfig::default(), &host, WindowHost::drawable_size, |d, t| {
+        while t.host().poll()?.is_some() {}
+        let img = d.gpu_texture(TextureDesc {
+            size: [320, 180], format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsage::Color, samples: SampleCount::One,
+        })?;
+        let shown = d.frame_and_present(t, img, |f| f.attachment_pass(
+            RenderTargets::new(img, LoadOp::Clear([0.2, 0.4, 0.6, 1.0])),
+        ))??;
+        if !shown { /* retry after the host wakes */ }
+        Ok(())
+    })
+}
+```
+
+The physical size callback returns zero when hidden or suspended. Only SDR
+RGBA8/BGRA8 UNORM and sRGB attachments with automatic color space are supported.
+The source holds display-encoded bytes. An outer error aborts the frame; an inner
+error leaves the recorded scene and captures submitted. Use `present_texture` to
+retry without recording again. Drop the target and renew the Android lease after
+native window replacement. Run `python3 scripts/surface-smoke.py` from the source
+checkout to exercise the real main-thread path without enabling SDL GPU.
 
 ## License
 

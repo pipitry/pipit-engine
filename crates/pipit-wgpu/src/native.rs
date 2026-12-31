@@ -24,16 +24,26 @@ pub(crate) struct Native {
 }
 impl Native {
     pub fn open(policy: AdapterPolicy) -> Result<Self, Error> {
+        Self::request(&Self::instance()?, policy, None)
+    }
+    pub fn instance() -> Result<w::Instance, Error> {
         let backends = w::Instance::enabled_backend_features()
             & (w::Backends::VULKAN | w::Backends::METAL | w::Backends::DX12);
         if backends.is_empty() {
             return Err(Error::Graphics("no compiled native GPU backend"));
         }
-        let instance = w::Instance::new(w::InstanceDescriptor {
+        Ok(w::Instance::new(w::InstanceDescriptor {
             backends,
             ..w::InstanceDescriptor::new_without_display_handle()
-        });
+        }))
+    }
+    pub fn request(
+        instance: &w::Instance,
+        policy: AdapterPolicy,
+        compatible_surface: Option<&w::Surface<'_>>,
+    ) -> Result<Self, Error> {
         let adapter = block_on(instance.request_adapter(&w::RequestAdapterOptions {
+            compatible_surface,
             power_preference: match policy {
                 AdapterPolicy::HighPerformance => w::PowerPreference::HighPerformance,
                 AdapterPolicy::LowPower => w::PowerPreference::LowPower,

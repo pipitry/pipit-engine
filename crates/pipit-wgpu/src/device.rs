@@ -95,7 +95,9 @@ impl GraphicsDevice {
     }
     pub fn new(config: DeviceConfig) -> Result<Self, Error> {
         config.validate()?;
-        let gpu = Native::open(config.adapter)?;
+        Self::from_native(config, Native::open(config.adapter)?)
+    }
+    pub(crate) fn from_native(config: DeviceConfig, gpu: Native) -> Result<Self, Error> {
         if config.uniform.page_bytes as u64 > gpu.limits.max_buffer_size {
             return Err(Error::InvalidLimits);
         }

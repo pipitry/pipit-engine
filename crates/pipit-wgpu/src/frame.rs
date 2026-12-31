@@ -98,13 +98,18 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         }
         Ok(())
     }
-    pub(crate) fn submit(mut self) -> Result<Receipt, Error> {
+    pub(crate) fn submit(self) -> Result<Receipt, Error> {
+        if self.ops.is_empty() && !self.failed {
+            return Ok(Receipt::Idle);
+        }
+        self.submit_with(|_| Ok(None)).map(|(receipt, _)| receipt)
+    }
+    pub(crate) fn submit_with(
+        mut self,
+        acquire: impl FnOnce(&Native) -> Result<Option<(w::CommandBuffer, w::SurfaceTexture)>, Error>,
+    ) -> Result<(Receipt, Result<bool, Error>), Error> {
         if self.failed {
             return Err(Error::Graphics("transaction already failed"));
-        }
-        if self.ops.is_empty() {
-            self.journal.commit();
-            return Ok(Receipt::Idle);
         }
         let serial = self
             .dev
@@ -160,11 +165,23 @@ impl<'f, 'tx> Frame<'f, 'tx> {
                     slot.staging = transient;
                     Ok(encoder.finish())
                 })??;
+        // No application work or scene encoding happens while holding a drawable.
+        let (present, drawable) = match acquire(&dev.gpu) {
+            Ok(Some((cmd, drawable))) => (Some(cmd), Ok(Some(drawable))),
+            Ok(None) => (None, Ok(None)),
+            Err(error) => (None, Err(error)),
+        };
+        if self.ops.is_empty() && present.is_none() {
+            return Ok((Receipt::Idle, drawable.map(|_| false)));
+        }
         // Native wgpu returns None only when no submission started. A successful
         // index plus an error is ambiguous and must quarantine the journal.
         let mut index = None;
         let outcome = dev.gpu.scoped("submit transaction", || {
-            index = dev.gpu.queue.submit([command]);
+            index = match present {
+                Some(blit) => dev.gpu.queue.submit([command, blit]),
+                None => dev.gpu.queue.submit([command]),
+            };
         });
         if index.is_none() {
             return match outcome {
@@ -201,7 +218,15 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         self.journal.commit();
         self.readbacks.clear();
         self.uncertain = false;
-        Ok(Receipt::OffscreenSubmitted)
+        // From here on even a presentation error cannot undo the scene.
+        let presented = drawable.and_then(|d| match d {
+            Some(d) => dev
+                .gpu
+                .scoped("present drawable", || dev.gpu.queue.present(d))
+                .map(|()| true),
+            None => Ok(false),
+        });
+        Ok((Receipt::OffscreenSubmitted, presented))
     }
 }
 impl Drop for Frame<'_, '_> {
