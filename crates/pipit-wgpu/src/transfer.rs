@@ -88,6 +88,16 @@ fn tall_texture_is_compact_and_budgeted_before_staging() -> Result<(), Error> {
         }
         f.download_region(id, full, a)
     })?;
+    let stages = &d.flights[0].staging;
+    assert_eq!(
+        stages.iter().map(w::Buffer::size).sum::<u64>(),
+        PHYSICAL * 2
+    );
+    assert!(
+        stages
+            .iter()
+            .all(|b| b.usage().contains(w::BufferUsages::MAP_WRITE))
+    );
     let mut bytes = [0; 8192];
     d.map_readback_wait(a, &mut bytes)?;
     assert_eq!(bytes, [2; 8192]);

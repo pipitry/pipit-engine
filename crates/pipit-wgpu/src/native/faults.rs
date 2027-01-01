@@ -35,6 +35,29 @@ fn scoped_validation_returns_errors_and_device_loss_is_terminal() {
 }
 
 #[test]
+fn indexed_submission_distinguishes_recoverable_error_from_loss() -> Result<(), Error> {
+    let gpu = Native::open(AdapterPolicy::HighPerformance)?;
+    let ambiguous = || Err(driver("submit transaction", "injected"));
+    assert!(gpu.queue.submit([]).is_some());
+    let completed = Arc::new(AtomicBool::new(false));
+    let flag = completed.clone();
+    assert_eq!(
+        gpu.track_submission(ambiguous(), move || flag.store(true, Ordering::Release)),
+        Err(Error::RecoveryRequired)
+    );
+    gpu.recover()?;
+    assert!(completed.load(Ordering::Acquire));
+    assert!(gpu.queue.submit([]).is_some());
+    gpu.lost.store(true, Ordering::Release);
+    assert!(matches!(
+        gpu.track_submission(ambiguous(), || panic!("lost work tracked")),
+        Err(Error::Driver { .. })
+    ));
+    assert!(matches!(gpu.recover(), Err(Error::Driver { .. })));
+    Ok(())
+}
+
+#[test]
 fn fatal_poll_unwind_is_contained_and_permanent() -> Result<(), Error> {
     let mut device = GraphicsDevice::new(Default::default())?;
     let result = device

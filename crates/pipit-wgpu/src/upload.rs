@@ -73,7 +73,13 @@ impl<'a> Uploads<'a> {
         let offset = match location {
             Placement::Baseline(offset) => offset,
             Placement::Transient(size) => {
-                let stage = self.gpu.buffer(size, w::BufferUsages::COPY_SRC, true)?;
+                // Without MAP_WRITE wgpu-core creates another full-sized
+                // initialization buffer outside the physical staging plan.
+                let stage = self.gpu.buffer(
+                    size,
+                    w::BufferUsages::MAP_WRITE | w::BufferUsages::COPY_SRC,
+                    true,
+                )?;
                 write(&stage, 0, data, image)?;
                 stage.unmap();
                 self.transient.push(stage.clone());

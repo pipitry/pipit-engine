@@ -219,17 +219,12 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         dev.stats.reused_sets += staging.reused;
         dev.stats.transient_sets += slot.staging.len() as u64;
         dev.stats.submitted = serial;
-        // A returned index does not imply the device survived submit. Don't
-        // register more work or disguise permanent loss as a recoverable error.
-        dev.gpu.live()?;
         let done = dev.done.clone();
-        dev.gpu.queue.on_submitted_work_done(move || {
+        if let Err(e) = dev.gpu.track_submission(outcome, move || {
             done.fetch_max(serial, Ordering::Release);
-        });
-        dev.gpu.live()?;
-        if outcome.is_err() {
+        }) {
             dev.stats.recovery_required = true;
-            return Err(Error::RecoveryRequired);
+            return Err(e);
         }
         for slot in &self.readbacks {
             if readback::submitted(slot, serial).is_err() {

@@ -104,6 +104,19 @@ impl Native {
         }
         Ok(())
     }
+    // Once the queue returned an index we must track even ambiguous work,
+    // unless loss made the entire session unusable. A failed submission
+    // without an index never gets here and can still roll back normally.
+    pub fn track_submission(
+        &self,
+        outcome: Result<(), Error>,
+        done: impl FnOnce() + Send + 'static,
+    ) -> Result<(), Error> {
+        self.live()?;
+        self.queue.on_submitted_work_done(done);
+        self.live()?;
+        outcome.map_err(|_| Error::RecoveryRequired)
+    }
     pub fn poll(&self, how: w::PollType) -> Result<(), Error> {
         self.guarded_poll(|| self.device.poll(how).map(|_| ()))
     }
