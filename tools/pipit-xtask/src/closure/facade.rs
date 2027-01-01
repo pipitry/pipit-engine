@@ -164,7 +164,7 @@ fn backend_authority_requires_its_own_root_selection() {
             "pipit-ui v0|gpu,sdl",
             "wgpu v31.0.1|gles",
             "naga v31.0.1|wgsl-out",
-            "pipit-wgpu v0.1.0|default",
+            &format!("pipit-wgpu v{}|default", graphics::WORKSPACE),
         ] {
             assert!(
                 validate(flags, &format!("{rows}\n{extra}")).is_err(),

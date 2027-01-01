@@ -47,35 +47,132 @@ fn lock_ownership_and_orphans() {
     assert!(lock(&bad).is_err());
 }
 #[test]
+fn workspace_upgrade_does_not_repin_graphics() {
+    let mut entries = workspace_lock();
+    let upgraded = "0.2.0";
+    for entry in &mut entries {
+        if entry.get("source").is_none() {
+            entry["version"] = upgraded.into();
+        }
+    }
+    lock_at(&entries, upgraded).unwrap();
+    for (name, flags) in [
+        (OWNER, ""),
+        (OWNER, "default"),
+        ("pipit-gpu", ""),
+        ("pipit-pshd", "portable"),
+    ] {
+        assert_eq!(
+            row_at(OWNER, name, Some(upgraded), flags, upgraded),
+            Some(true)
+        );
+        assert_eq!(
+            row_at(OWNER, name, Some("0.2.1"), flags, upgraded),
+            Some(false)
+        );
+        for (field, value) in [("version", "0.2.1"), ("source", REGISTRY)] {
+            let mut drift = entries.clone();
+            drift
+                .iter_mut()
+                .find(|p| p["name"].as_str() == Some(name))
+                .unwrap()
+                .as_table_mut()
+                .unwrap()
+                .insert(field.into(), value.into());
+            assert!(
+                lock_at(&drift, upgraded)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("invalid workspace identity")
+            );
+        }
+    }
+    assert_eq!(
+        row_at(OWNER, "wgpu", Some(upgraded), "", upgraded),
+        Some(false)
+    );
+}
+
+#[test]
+fn removing_one_of_several_authorized_edges_is_not_a_subset_exception() {
+    let mut entries = workspace_lock();
+    let parents = entries
+        .iter_mut()
+        .find(|p| p["name"].as_str() == Some("pipit-sdl"))
+        .unwrap();
+    let deps = parents["dependencies"].as_array_mut().unwrap();
+    let i = deps.iter().position(|v| v.as_str() == Some(RWH)).unwrap();
+    deps.remove(i);
+    assert!(
+        lock(&entries)
+            .unwrap_err()
+            .to_string()
+            .contains("incoming graphics edge raw-window-handle")
+    );
+}
+
+#[test]
 fn precise_manifest_authority() {
-    let valid = "[dependencies]\nwgpu={workspace=true}";
     let manifest = fs::read_to_string("../../crates/pipit-wgpu/Cargo.toml").unwrap();
-    arch::check_tables(PATH, &toml::from_str(&manifest).unwrap()).unwrap();
-    for dep in ["wgpu.workspace = true", "pollster.workspace = true"] {
-        assert!(
-            arch::check_tables(PATH, &toml::from_str(&manifest.replace(dep, "")).unwrap()).is_err()
+    let valid: Value = toml::from_str(&manifest).unwrap();
+    arch::check_tables(PATH, &valid).unwrap();
+    let mutate = |replacement: &str| {
+        let text = manifest.replace("wgpu.workspace = true", replacement);
+        assert_ne!(text, manifest);
+        toml::from_str::<Value>(&text).unwrap()
+    };
+    for (spec, reason) in [
+        (
+            "other={workspace=true,package='wgpu'}",
+            "wgpu dependency rename: other",
+        ),
+        (
+            "wgpu={workspace=true,optional=true}",
+            "optional wgpu dependency: wgpu",
+        ),
+        (
+            "wgpu={workspace=true,features=['gles']}",
+            "wgpu features must be inherited: gles",
+        ),
+        (
+            "wgpu={workspace=true,features=['webgpu']}",
+            "wgpu features must be inherited: webgpu",
+        ),
+        (
+            "wgpu={workspace=true,features=['static-dxc']}",
+            "wgpu features must be inherited: static-dxc",
+        ),
+    ] {
+        let bad = mutate(spec);
+        assert_eq!(bad["dependencies"].as_table().unwrap().len(), 6);
+        assert_eq!(
+            arch::check_tables(PATH, &bad).unwrap_err().to_string(),
+            reason
         );
     }
-    for text in [
-        valid.replace("dependencies", "dev-dependencies"),
-        valid.replace("dependencies", "build-dependencies"),
-        valid.replace("dependencies", "target.'cfg(unix)'.dependencies"),
-        valid.replace("wgpu={", "other={package='wgpu',"),
-        valid.replace("true}", "true,optional=true}"),
-        valid.replace("true}", "true,features=['gles']}"),
-        valid.replace("true}", "true,features=['webgpu']}"),
+    for dep in ["wgpu", "pollster"] {
+        let mut bad = valid.clone();
+        bad["dependencies"].as_table_mut().unwrap().remove(dep);
+        assert!(arch::check_tables(PATH, &bad).is_err());
+    }
+    for table in [
+        "dev-dependencies",
+        "build-dependencies",
+        "target.'cfg(unix)'.dependencies",
     ] {
-        assert!(
-            arch::check_tables(PATH, &toml::from_str(&text).unwrap()).is_err(),
-            "{text}"
+        let text = format!(
+            "{}\n[{table}]\nwgpu.workspace = true",
+            manifest.replace("wgpu.workspace = true", "")
         );
+        let bad: Value = toml::from_str(&text).unwrap();
+        assert!(arch::check_tables(PATH, &bad).is_err());
     }
     for owner in [
         "crates/pipit-gpu/Cargo.toml",
         "extensions/pipit-ui/Cargo.toml",
         "crates/pipit-sdl/Cargo.toml",
     ] {
-        assert!(arch::check_tables(owner, &toml::from_str(valid).unwrap()).is_err());
+        assert!(arch::check_tables(owner, &valid).is_err());
     }
 }
 #[test]

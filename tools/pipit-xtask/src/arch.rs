@@ -453,6 +453,26 @@ pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
             .get("dependencies")
             .and_then(toml::Value::as_table)
             .context("missing wgpu dependencies")?;
+        for (alias, spec) in deps {
+            ensure!(
+                spec.get("package").is_none(),
+                "wgpu dependency rename: {alias}"
+            );
+            ensure!(
+                spec.get("optional").is_none(),
+                "optional wgpu dependency: {alias}"
+            );
+            if alias == "wgpu"
+                && let Some(flags) = spec.get("features")
+            {
+                let flag = flags
+                    .as_array()
+                    .and_then(|v| v.first())
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or("invalid list");
+                bail!("wgpu features must be inherited: {flag}");
+            }
+        }
         ensure!(
             deps.len() == 6
                 && [

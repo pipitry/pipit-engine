@@ -121,7 +121,8 @@ mod tests {
     fn contract_lock_cannot_hide_a_driver() {
         let check = |deps: &str| {
             let data = format!(
-                "version=4\n[[package]]\nname='pipit-gpu'\nversion='0.1.0'\ndependencies=[{deps}]\n[[package]]\nname='pipit-pshd'\nversion='0.1.0'"
+                "version=4\n[[package]]\nname='pipit-gpu'\nversion='{version}'\ndependencies=[{deps}]\n[[package]]\nname='pipit-pshd'\nversion='{version}'",
+                version = graphics::WORKSPACE
             );
             lock(
                 &Files::from([("Cargo.lock".into(), data)]),
@@ -218,7 +219,10 @@ mod tests {
             let path = "Cargo.lock";
             files.insert(
                 path.into(),
-                "version=4\n[[package]]\nname='pipit-engine'\nversion='0.1.0'".into(),
+                format!(
+                    "version=4\n[[package]]\nname='pipit-engine'\nversion='{}'",
+                    graphics::WORKSPACE
+                ),
             );
         }
         for name in ["pipit-engine", "pipit-window", "pipit-2d"] {
@@ -258,7 +262,10 @@ mod tests {
     fn release_state_must_be_ready() {
         let mut files = Files::from([(
             "Cargo.lock".into(),
-            "version=4\n[[package]]\nname='pipit-engine'\nversion='0.1.0'".into(),
+            format!(
+                "version=4\n[[package]]\nname='pipit-engine'\nversion='{}'",
+                graphics::WORKSPACE
+            ),
         )]);
         for name in ["pipit-engine", "pipit-window", "pipit-2d"] {
             files.insert(

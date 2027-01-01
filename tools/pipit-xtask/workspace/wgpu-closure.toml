@@ -209,15 +209,15 @@ version = "0.8.3"
 features = "graphmap"
 [[package]]
 name = "pipit-gpu"
-version = "0.1.0"
+version = "workspace"
 features = ""
 [[package]]
 name = "pipit-pshd"
-version = "0.1.0"
+version = "workspace"
 features = "portable"
 [[package]]
 name = "pipit-wgpu"
-version = "0.1.0"
+version = "workspace"
 features = ""
 [[package]]
 name = "pollster"

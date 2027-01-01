@@ -148,11 +148,13 @@ fn proof_handle_owners_and_gates() {
         1 => Shader,
         2 => Sdl,
         3 => Alternate,
+        4 => Consumer,
         _ => Other,
     };
     let accepted = handles(0, role, optional, gated).is_ok();
     kani::cover!(accepted && role == Sdl);
     kani::cover!(accepted && role == Alternate);
+    kani::cover!(role == Consumer && !accepted);
     assert!(
         accepted
             == ((role == Sdl && optional && gated) || (role == Alternate && !optional && !gated))

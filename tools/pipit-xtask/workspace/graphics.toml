@@ -144,7 +144,7 @@ features = ""
 name = "naga"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-parents = ["pipit-shaderc|0.1.0|", "pipit-wgpu|0.1.0|", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-naga-bridge|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+parents = ["pipit-shaderc|workspace|", "pipit-wgpu|workspace|", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-naga-bridge|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
 features = "default,hlsl-out,msl-out,spv-in,spv-out,termcolor,wgsl-in"
 [[package]]
 name = "naga-types"
@@ -226,7 +226,7 @@ parents = ["futures-util|0.3.34|registry+https://github.com/rust-lang/crates.io-
 name = "pollster"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-parents = ["pipit-wgpu|0.1.0|"]
+parents = ["pipit-wgpu|workspace|"]
 features = ""
 [[package]]
 name = "portable-atomic"
@@ -262,7 +262,7 @@ features = ""
 name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-parents = ["pipit-sdl|0.1.0|", "pipit-wgpu|0.1.0|", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+parents = ["pipit-sdl|workspace|", "pipit-wgpu|workspace|", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
 features = "alloc,std"
 [[package]]
 name = "raw-window-metal"
@@ -319,7 +319,7 @@ parents = ["wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-in
 name = "wgpu"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-parents = ["pipit-wgpu|0.1.0|"]
+parents = ["pipit-wgpu|workspace|"]
 features = "dx12,metal,naga-ir,std,vulkan,wgsl"
 [[package]]
 name = "wgpu-core"

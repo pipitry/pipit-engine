@@ -167,6 +167,11 @@ pub fn declaration(path: &str, table: &str, key: &str, name: &str, spec: &Value)
         fields.len() == 2 && array(spec, flags)
     }
 }
+// xtask inherits workspace.package.version, just like every audited member.
+pub(crate) const WORKSPACE: &str = env!("CARGO_PKG_VERSION");
+fn member(name: &str) -> bool {
+    arch::pipit(name) || arch::tool(name) || arch::publish::EXTENSIONS.contains(&name)
+}
 type Identity = (String, String, String);
 fn identity(p: &Value) -> Result<Identity> {
     Ok((
@@ -179,7 +184,12 @@ fn identity(p: &Value) -> Result<Identity> {
     ))
 }
 fn key(i: &Identity) -> String {
-    format!("{}|{}|{}", i.0, i.1, i.2)
+    if member(&i.0) {
+        // Only normalized after checking the exact local identity in lock_at.
+        format!("{}|workspace|", i.0)
+    } else {
+        format!("{}|{}|{}", i.0, i.1, i.2)
+    }
 }
 fn resolve<'a>(dep: &str, graph: &'a BTreeMap<Identity, &Value>) -> Result<&'a Identity> {
     let words: Vec<_> = dep.split_whitespace().collect();
@@ -199,12 +209,19 @@ fn resolve<'a>(dep: &str, graph: &'a BTreeMap<Identity, &Value>) -> Result<&'a I
 /// Resolve every edge with all three identity components. Every sensitive
 /// identity must have exactly the pinned incoming set and an authorized root.
 pub fn lock(entries: &[Value]) -> Result<()> {
+    lock_at(entries, WORKSPACE)
+}
+fn lock_at(entries: &[Value], workspace: &str) -> Result<()> {
     let mut graph = BTreeMap::new();
     for p in entries {
-        ensure!(
-            graph.insert(identity(p)?, p).is_none(),
-            "duplicate lock identity"
-        );
+        let id = identity(p)?;
+        if member(&id.0) {
+            ensure!(
+                id.1 == workspace && p.get("source").is_none(),
+                "invalid workspace identity {id:?}"
+            );
+        }
+        ensure!(graph.insert(id, p).is_none(), "duplicate lock identity");
     }
     let mut incoming: BTreeMap<Identity, BTreeSet<String>> = BTreeMap::new();
     let mut adjacency = BTreeMap::new();
@@ -244,7 +261,7 @@ pub fn lock(entries: &[Value]) -> Result<()> {
         ensure!(reached.contains(id), "orphan graphics package {}", id.0);
         let actual = incoming.get(id).cloned().unwrap_or_default();
         ensure!(
-            !actual.is_empty() && actual.iter().all(|parent| pin.parents.contains(parent)),
+            !actual.is_empty() && actual == pin.parents.iter().cloned().collect(),
             "unapproved incoming graphics edge {} {actual:?}",
             id.0
         );
@@ -275,6 +292,15 @@ pub fn in_backend(name: &str, features: &str) -> bool {
         .any(|r| r.name == name && closure::standalone::exact(features, &r.features))
 }
 pub fn row(root: &str, name: &str, version: Option<&str>, features: &str) -> Option<bool> {
+    row_at(root, name, version, features, WORKSPACE)
+}
+fn row_at(
+    root: &str,
+    name: &str,
+    version: Option<&str>,
+    features: &str,
+    workspace: &str,
+) -> Option<bool> {
     let pin = pins()
         .iter()
         .find(|p| p.name == name && Some(p.version.as_str()) == version);
@@ -283,10 +309,14 @@ pub fn row(root: &str, name: &str, version: Option<&str>, features: &str) -> Opt
         return Some(
             rows.iter().any(|r| {
                 r.name == name
-                    && Some(r.version.as_str()) == version
+                    && if member(name) {
+                        r.version == "workspace" && version == Some(workspace)
+                    } else {
+                        Some(r.version.as_str()) == version
+                    }
                     && closure::standalone::exact(features, &r.features)
             }) || name == OWNER
-                && version == Some("0.1.0")
+                && version == Some(workspace)
                 && closure::standalone::exact(features, "default"),
         );
     }
