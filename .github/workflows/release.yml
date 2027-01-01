@@ -103,6 +103,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify SDL 3.4.22 headers
+        run: |
+          curl -fsSL --retry 3 -o sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+          echo '60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427  sdl.tar.gz' | sha256sum -c -
+          tar -xzf sdl.tar.gz -C "$RUNNER_TEMP" SDL3-3.4.22/include
+          echo "SDL3_INCLUDE_DIR=$RUNNER_TEMP/SDL3-3.4.22/include" >> "$GITHUB_ENV"
+      - name: Verify SDL3_ttf 3.2.2 headers for pipit-ui
+        run: |
+          curl -fsSL --retry 3 -o sdl_ttf.tar.gz https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2.tar.gz
+          echo '63547d58d0185c833213885b635a2c0548201cc8f301e6587c0be1a67e1e045d  sdl_ttf.tar.gz' | sha256sum -c -
+          tar -xzf sdl_ttf.tar.gz -C "$RUNNER_TEMP" SDL3_ttf-3.2.2/include
+          rm sdl.tar.gz sdl_ttf.tar.gz
+          echo "SDL3_DIR=${SDL3_INCLUDE_DIR%/include}" >> "$GITHUB_ENV"
+          echo "SDL3_TTF_DIR=$RUNNER_TEMP/SDL3_ttf-3.2.2" >> "$GITHUB_ENV"
       - uses: release-plz/action@657f8e1af14ddd2a742c9aa156dcf4074329f273 # v0.5.150
         with:
           command: release-pr

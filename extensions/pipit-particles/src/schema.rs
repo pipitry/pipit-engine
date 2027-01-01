@@ -39,7 +39,7 @@ pub struct Emitter {
     /// Uniformly spaced normalized-lifetime samples; at least two samples.
     pub scale_curve: Vec<f32>,
     pub color_curve: Vec<[f32; 4]>,
-    /// Smoothstep fade-in end and fade-out start. [0,1] disables fading.
+    /// Smoothstep fade-in end and fade-out start. `[0, 1]` disables fading.
     pub fade: [f32; 2],
     /// Velocity-aligned stretch: [minimum speed (pixels/s), factor per pixel/s, maximum].
     /// A maximum of one disables stretch.
