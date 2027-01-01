@@ -48,7 +48,8 @@ on `main` offers two commands:
 - `release-pr` (default) only prepares a release PR. It does not need registry
   access. Enable GitHub Actions PR creation in repository settings, or configure
   a suitably scoped `RELEASE_PR_TOKEN`. A PR created with `GITHUB_TOKEN` may not
-  trigger another workflow automatically.
+  trigger another workflow automatically. The job uses SHA-256-verified SDL3 and
+  SDL3_ttf headers so `cargo-semver-checks` can build the `sdl` and `ttf` APIs.
 - `release` checks for successful push CI on the selected SHA before publishing.
   It does not create a PR. `release_always = false` still applies: release-plz
   expects the commit to be associated with a merged release PR. A manual run

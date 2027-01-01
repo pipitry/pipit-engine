@@ -39,7 +39,7 @@ impl RadialGradient {
     }
 }
 
-/// A single GPU-independent paint instruction emitted by [`paint_tree`].
+/// A single GPU-independent paint instruction emitted by `paint_tree`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DisplayCommand {
     PushClip {
