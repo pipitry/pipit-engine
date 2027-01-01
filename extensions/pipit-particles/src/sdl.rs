@@ -1,8 +1,8 @@
 //! Compatibility exports for SDL graphics sessions.
-use crate::{ParticleTexture, gpu};
-pub use gpu::{BallisticShaders, Renderer, View};
+use crate::{ParticleFrame, ParticleTexture, gpu};
+pub use gpu::{BallisticShaders, View};
 use pipit_sdl::{
-    Error,
+    Error, Receipt,
     graphics::{GraphicsDevice, Program},
 };
 
@@ -23,6 +23,23 @@ impl<'a> Shaders<'a> {
         capacity: usize,
         run: impl FnOnce(&mut GraphicsDevice<'id>, &mut Renderer<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.0.with_renderer(gpu, textures, capacity, run)
+        self.0
+            .with_owned_renderer(gpu, textures, capacity, |gpu, inner| {
+                run(gpu, &mut Renderer(inner))
+            })
+    }
+}
+
+/// SDL's concrete parameter preserves reborrows and deref coercions.
+pub struct Renderer<'p>(gpu::Renderer<'p>);
+
+impl Renderer<'_> {
+    pub fn submit(
+        &mut self,
+        gpu: &mut GraphicsDevice<'_>,
+        frame: &ParticleFrame<'_>,
+        view: View,
+    ) -> Result<Receipt, Error> {
+        self.0.submit(gpu, frame, view)
     }
 }

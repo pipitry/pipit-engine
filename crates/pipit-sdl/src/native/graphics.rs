@@ -14,7 +14,7 @@ mod transfer;
 use super::NativeBackend;
 use crate::graphics::{ComputePipelineId, GpuBufferId, GpuTextureId, WriteTextureFormat};
 pub use pass::{Draw, Input, RenderPass};
-use pipit_gpu::{DeviceId, DeviceIdentity, DeviceToken, check_uniforms};
+use pipit_gpu::{DeviceIdentity, DeviceToken, check_uniforms};
 #[cfg(feature = "window")]
 pub use present::ClaimedWindow;
 pub use transfer::Frame;
@@ -28,6 +28,32 @@ use crate::graphics::{
 };
 use crate::{ComputeKernel, Error, FORMATS, Format, Kind, Layout, Payload, Stage};
 use std::marker::PhantomData;
+
+/// SDL session identity. Convert to [pipit_gpu::DeviceId] for generic checks.
+#[derive(Clone)]
+pub struct DeviceId(pipit_gpu::DeviceId);
+
+impl DeviceId {
+    pub fn check(&self, gpu: &GraphicsDevice<'_>) -> Result<(), Error> {
+        self.0.check(gpu)
+    }
+}
+impl From<pipit_gpu::DeviceId> for DeviceId {
+    fn from(id: pipit_gpu::DeviceId) -> Self {
+        Self(id)
+    }
+}
+impl From<DeviceId> for pipit_gpu::DeviceId {
+    fn from(id: DeviceId) -> Self {
+        id.0
+    }
+}
+impl std::ops::Deref for DeviceId {
+    type Target = pipit_gpu::DeviceId;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 type Brand<'id> = PhantomData<fn(&'id ()) -> &'id ()>;
 
@@ -207,7 +233,7 @@ impl GraphicsDevice<'_> {
         &self.driver
     }
     pub fn identity(&self) -> DeviceId {
-        self.token.identity()
+        DeviceIdentity::identity(self).into()
     }
     /// Pad without changing whether a slice fits the baseline or frame limit.
     pub fn padded_upload(&self, bytes: u32) -> Result<u32, Error> {

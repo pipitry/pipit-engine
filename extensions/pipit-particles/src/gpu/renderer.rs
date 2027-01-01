@@ -17,6 +17,18 @@ impl Shaders<'_> {
         capacity: usize,
         run: impl FnOnce(&mut G, &mut Renderer<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.with_owned_renderer(gpu, textures, capacity, |gpu, mut renderer| {
+            run(gpu, &mut renderer)
+        })
+    }
+
+    pub(crate) fn with_owned_renderer<R, G: GpuDevice>(
+        &self,
+        gpu: &mut G,
+        textures: &[ParticleTexture],
+        capacity: usize,
+        run: impl FnOnce(&mut G, Renderer<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         if textures.is_empty() || !(1..=MAX_PARTICLES as usize).contains(&capacity) {
             return Err(Error::InvalidLimits);
         }
@@ -53,7 +65,7 @@ impl Shaders<'_> {
             }
             run(
                 gpu,
-                &mut Renderer {
+                Renderer {
                     owner: gpu.identity(),
                     program: &program,
                     pipelines: &pipelines,

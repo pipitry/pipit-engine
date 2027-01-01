@@ -34,8 +34,8 @@ pub struct ClaimedWindow<'a, 'id> {
 }
 
 impl pipit_gpu::PresentTarget for ClaimedWindow<'_, '_> {
-    fn device_id(&self) -> super::DeviceId {
-        self.identity.clone()
+    fn device_id(&self) -> pipit_gpu::DeviceId {
+        self.identity.clone().into()
     }
 }
 

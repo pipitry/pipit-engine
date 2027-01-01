@@ -108,7 +108,7 @@ impl GpuFrame for Frame<'_, '_> {
 
 impl DeviceIdentity for GraphicsDevice<'_> {
     fn identity(&self) -> DeviceId {
-        self.identity()
+        self.token.identity()
     }
 }
 

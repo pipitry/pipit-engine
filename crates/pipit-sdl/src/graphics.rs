@@ -16,8 +16,8 @@ pub use pipit_gpu::{
 };
 #[cfg(feature = "gpu")]
 pub use pipit_gpu::{
-    ComputePipelineId, CustomPipelineId, DeviceId, GpuBufferId, GpuSamplerId, GpuTextureId,
-    ReadbackId, RenderTargets, WriteTextureFormat,
+    ComputePipelineId, CustomPipelineId, GpuBufferId, GpuSamplerId, GpuTextureId, ReadbackId,
+    RenderTargets, WriteTextureFormat,
 };
 #[cfg(test)]
 pub(crate) mod tests;
