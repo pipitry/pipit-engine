@@ -18,7 +18,9 @@ unsafe extern "C" {
     fn pipit_native_release(view: *mut c_void);
     fn pipit_native_visible(window: *mut c_void) -> bool;
     #[cfg(target_os = "android")]
-    fn pipit_native_current(window: *mut c_void, retained: *mut c_void) -> bool;
+    fn pipit_native_current(window: *mut c_void) -> usize;
+    #[cfg(target_os = "android")]
+    fn SDL_GetVersion() -> i32;
 }
 
 pub(super) struct Handles {
@@ -34,6 +36,9 @@ impl Handles {
                 "native surface requires a foreground owner thread",
             ));
         }
+        #[cfg(target_os = "android")]
+        // SAFETY: SDL's thread-safe packed version query has no preconditions.
+        android_version(unsafe { SDL_GetVersion() })?;
         let mut raw = Raw::default();
         // SAFETY: exclusive SDL pump and live video subsystem; writable C layout.
         sdl::success(
@@ -54,7 +59,9 @@ impl Handles {
         }
         #[cfg(target_os = "android")]
         // SAFETY: our own retained reference stays valid during the comparison.
-        if !unsafe { pipit_native_current(owner.raw(), self.raw.view) } {
+        if !android_current(self.raw.view.addr(), unsafe {
+            pipit_native_current(owner.raw())
+        }) {
             return false;
         }
         true
@@ -165,6 +172,36 @@ fn xlib(
         r::XlibWindowHandle::new(xid.into()).into(),
         r::XlibDisplayHandle::new(Some(display), screen).into(),
     ))
+}
+
+#[cfg(any(test, target_os = "android"))]
+fn android_version(version: i32) -> Result<(), Error> {
+    if version < 3_004_022 {
+        return Err(Error::Graphics(
+            "Android native window leases require SDL >= 3.4.22",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(any(test, target_os = "android"))]
+fn android_current(retained: usize, property: usize) -> bool {
+    property != 0 && retained == property
+}
+
+#[test]
+fn android_requires_audited_runtime_and_same_live_property() {
+    for v in [3_004_012, 3_004_013, 3_004_021] {
+        assert!(android_version(v).is_err());
+    }
+    for v in [3_004_022, 3_005_000] {
+        assert!(android_version(v).is_ok());
+    }
+    let [first, replacement] = [1, 2];
+    assert!(android_current(first, first));
+    assert!(!android_current(first, 0));
+    assert!(!android_current(first, replacement));
+    assert!(android_current(replacement, replacement));
 }
 
 #[test]

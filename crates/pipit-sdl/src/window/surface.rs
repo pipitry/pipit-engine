@@ -18,6 +18,23 @@ use std::{cell::RefCell, time::Duration};
 ///     Ok(())
 /// }
 /// ```
+/// The window must also outlive implicit destruction after the last use.
+/// ```compile_fail,E0505
+/// fn early_drop(mut w: pipit_sdl::window::Window) -> Result<(), pipit_sdl::Error> {
+///     let lease = w.native_surface()?;
+///     let _ = lease.epoch();
+///     drop(w);
+///     Ok(())
+/// }
+/// ```
+/// ```compile_fail,E0499
+/// fn overlap(mut w: pipit_sdl::window::Window) -> Result<(), pipit_sdl::Error> {
+///     let lease = w.native_surface()?;
+///     let _ = lease.epoch();
+///     let _second = w.native_surface()?;
+///     Ok(())
+/// }
+/// ```
 /// ```compile_fail,E0277
 /// fn send<T: Send>() {}
 /// send::<pipit_sdl::window::NativeSurface<'static>>();
@@ -30,6 +47,12 @@ pub struct NativeSurface<'w> {
     handles: Handles,
     owner: &'w mut Window,
     epoch: u64,
+}
+
+// Keep the exclusive owner borrow live through dropck, not just through
+// the last use. Handles (which carries no lifetime) then releases the view.
+impl Drop for NativeSurface<'_> {
+    fn drop(&mut self) {}
 }
 
 impl Window {

@@ -2,6 +2,11 @@
 #include <SDL3/SDL_metal.h>
 #ifdef SDL_PLATFORM_ANDROID
 #include <android/native_window.h>
+#include <stdint.h>
+#include <SDL3/SDL_version.h>
+#if !SDL_VERSION_ATLEAST(3, 4, 22)
+#error "Android native window leases require SDL headers >= 3.4.22"
+#endif
 #endif
 
 // No SDL GPU dependencies. Apple returns the view itself, never its layer.
@@ -23,6 +28,10 @@ bool pipit_native_handles(SDL_Window *window, PipitHandles *out)
     out->view = SDL_Metal_CreateView(window);
     return out->view != NULL;
 #elif defined(SDL_PLATFORM_ANDROID)
+    // Before upstream 7eaceaa1 the property could outlive SDL's reference.
+    // Enforce the audited runtime floor here, even for direct bridge calls.
+    if (SDL_GetVersion() < SDL_VERSIONNUM(3, 4, 22))
+        return SDL_SetError("Android native window leases require SDL >= 3.4.22");
     // SDLActivity can clear the property and release its own reference on
     // another thread. Never wait for graphics or pump events under this lock.
     if (!SDL_LockProperties(props)) return false;
@@ -53,13 +62,14 @@ bool pipit_native_handles(SDL_Window *window, PipitHandles *out)
 }
 
 #ifdef SDL_PLATFORM_ANDROID
-bool pipit_native_current(SDL_Window *window, void *retained)
+// Identity snapshot only; never dereference or acquire after unlocking.
+uintptr_t pipit_native_current(SDL_Window *window)
 {
     SDL_PropertiesID props = SDL_GetWindowProperties(window);
-    if (!props || !SDL_LockProperties(props)) return false;
-    bool same = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL) == retained;
+    if (!props || !SDL_LockProperties(props)) return 0;
+    uintptr_t current = (uintptr_t)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
     SDL_UnlockProperties(props);
-    return same;
+    return current;
 }
 #endif
 

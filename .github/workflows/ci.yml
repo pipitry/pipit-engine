@@ -93,6 +93,7 @@ jobs:
           tar -xzf sdl.tar.gz -C "$RUNNER_TEMP" SDL3-3.4.22/include
           echo "SDL3_INCLUDE_DIR=$RUNNER_TEMP/SDL3-3.4.22/include" >> "$GITHUB_ENV"
       - run: cargo check --locked -p pipit-sdl --no-default-features --features window,audio
+      - run: cargo check --locked -p pipit-sdl --features gpu,window --tests
       - run: cargo check --locked -p pipit-engine --no-default-features --features wgpu-native,window,audio,ui,particles
       - run: cargo check --locked -p pipit-engine --no-default-features --features native,wgpu,ui,particles
 

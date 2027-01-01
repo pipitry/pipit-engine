@@ -22,6 +22,8 @@ for feature in gpu gpu,ui,particles wgpu wgpu,ui,particles full-core,wgpu; do
 done
 # Linkable SDL SDK required. CI checks the bridges separately against headers.
 if [[ "${PIPIT_NATIVE_MATRIX:-0}" == 1 ]]; then
+    "${PIPIT_CARGO:-cargo}" test --locked -p pipit-sdl --features gpu,window --test gpu_traits
+    "${PIPIT_CARGO:-cargo}" test --locked -p pipit-sdl --features gpu,window --doc
     run pipit-ui gpu,ttf
     for feature in wgpu-native wgpu-native,window,audio,ui,particles native native,wgpu native,wgpu,ui,particles; do
         run pipit-engine "$feature"

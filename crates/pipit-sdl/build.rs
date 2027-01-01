@@ -43,6 +43,14 @@ fn main() {
             "include",
             &["SDL3/SDL.h"],
         ) {
+            if cfg!(feature = "window")
+                && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android")
+            {
+                println!(
+                    "cargo::rerun-if-changed={}",
+                    path.join("SDL3/SDL_version.h").display()
+                );
+            }
             bridge.include(path);
         }
         let mut source = |path| {
