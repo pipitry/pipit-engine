@@ -20,7 +20,10 @@ pipit-2d = "0.1"
 | Feature | What it enables |
 | --- | --- |
 | `default` | `[]` — CPU scene preparation in `native`, without SDL3. |
-| `sdl` | GPU submission via `pipit-sdl` with `gpu` and `window`. |
+| `gpu` | `native::gpu::Submitter` for any `GpuDevice`; window submission requires `PresentDevice`. |
+| `sdl` | Enable `gpu` and the existing `native::sdl::Submitter` alias via `pipit-sdl` with `gpu` and `window`. |
+
+Keep each capture receipt. A fence can signal before host mapping finishes. Use `poll` until captures are ready or request a blocking poll.
 
 ## Prepare one tinted quad
 

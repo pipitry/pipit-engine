@@ -17,6 +17,8 @@ just check
 just audit
 just gate closure
 just test
+just kani
+just shader-matrix
 cargo test --locked --workspace --doc
 actionlint .github/workflows/ci.yml .github/workflows/release.yml
 just package
@@ -34,8 +36,12 @@ and the release commit before authorizing publication.
 
 [Release](../.github/workflows/release.yml) accepts successful **push** runs of
 [CI](../.github/workflows/ci.yml) for the same commit on the upstream `main`.
-CI runs only on Ubuntu Linux. Run the [native SDL3 checks](native.md) locally
-on macOS; the release workflow does not wait for them.
+CI runs only on Ubuntu Linux. It verifies shader rebuilds, exercises both wgpu
+formats on Mesa Lavapipe, and compiles the SDL bridges against checked headers.
+Header checks do not link SDL or exercise a desktop window. On Apple Silicon,
+run `PIPIT_NATIVE_MATRIX=1 just test` with SDL3 and SDL3_ttf, the
+[native checks](native.md) and `just gpu-parity` separately. The release
+workflow does not wait for these local checks.
 A pull request run cannot authorize publication. In GitHub Actions, **Run workflow**
 on `main` offers two commands:
 
@@ -114,5 +120,5 @@ publishing, remove the secret and clear the variable.
 首次发布须使用限定为 `pipit-*` 的短期令牌，将其保存为 Actions 密钥 `CARGO_REGISTRY_TOKEN`。
 按上表五层顺序发布 24 个包，等待上游版本在索引中可见。遇到 429 时遵守服务端退避时间，核对已成功的版本后再续发，不并行重试。
 首次发布后，逐包绑定 `pipitry/pipit-engine` 的 `release.yml`，将仓库变量 `CRATES_OIDC_ENABLED` 设为 `true`，移除并撤销旧令牌。
-云端 CI 仅在 Ubuntu Linux 上运行。macOS 的 [SDL3 原生检查](native.md)在本地执行，不阻塞发布。
+云端 CI 仅在 Ubuntu Linux 上运行。macOS 的 [SDL3 原生检查](native.md)和双后端 Metal 像素对照在本地执行，不阻塞发布。
 未配置凭据时自动发布会成功跳过；仍可在 `main` 手动选择 `release-pr`。手动 `release` 也要求对应提交通过推送 CI，并遵循发布 PR 规则。

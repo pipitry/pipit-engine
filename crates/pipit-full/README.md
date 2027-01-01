@@ -20,6 +20,9 @@ pipit-full = "0.1"
 | Feature | What it enables |
 | --- | --- |
 | `default` | `[]` — simulation, shader and device models. |
+| `gpu` | Export the device-independent `gpu` contracts. |
+| `wgpu` | Add the `wgpu` backend alongside the shared contracts. |
+| `wgpu-native` | Enable `wgpu` plus SDL window and audio without enabling SDL GPU. |
 | `sdl` | Enable `pipit-sdl/full` for GPU, audio and windows. |
 | `native` | Alias for `sdl`. |
 

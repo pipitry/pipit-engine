@@ -123,7 +123,9 @@ each frame. Draw six vertices for every slot, including inactive slots that the
 shader culls. Local particles use the current anchor; world particles keep their
 birth anchor.
 
-**SDL submission.** Parse trusted packages with `sdl::Shaders::parse`. Reserve
+**GPU submission.** Enable `gpu` for `gpu::Shaders::parse` or use the original
+`sdl::Shaders` path with `sdl`. `BallisticShaders::parse` checks the logical
+entries, stages and independent ABI before the device selects a payload. Reserve
 transfer capacity for the larger of the atlas and the full instance buffer.
 The first batch initializes or loads the single-sample RGBA8 target. Empty
 frames are idle, not clears. Only a successful submission establishes the next

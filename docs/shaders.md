@@ -25,6 +25,15 @@ and compares the entire package, so compiler versions matter.
 Run `just shader-matrix` for the 32 Engine entries, or pass a read-only
 checkout as `just shader-matrix /path/to/pipit-spine` for all 38. The matrix
 builds with `--msl --wgsl`, runs `check` per entry, and removes temporary packages.
+The separate wgpu test fixtures are not part of the 32. To include those 13
+entries run `python3 scripts/shader-matrix.py --fixtures`. Ubuntu 24.04 CI uses
+Slang 2026.24.2, `spirv-tools` and `spirv-cross` from apt; both passes must use
+the same tools. This checks generated MSL bytes, not Metal execution.
+
+On wgpu, `ShaderPolicy::Auto` prefers a common WGSL pair, but accepts a
+SPIR-V-only program in the same session. An invalid selected WGSL module
+fails rather than falling back. `ForceWgsl` and `ForceSpirV` isolate the two
+runtime paths in [Metal parity](rendering.md#metal-parity).
 
 ## Bind against the host, not the file
 
