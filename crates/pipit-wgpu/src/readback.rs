@@ -20,6 +20,7 @@ pub(crate) struct Download {
     pub state: State,
     usage: Rc<Cell<u64>>,
     pub bytes: u32,
+    reserved: u64,
     buffer: Option<w::Buffer>,
     row: u32,
     pitch: u32,
@@ -35,6 +36,7 @@ impl Download {
             state: State::Reserved,
             usage,
             bytes,
+            reserved: 0,
             buffer: None,
             row: 0,
             pitch: 0,
@@ -51,9 +53,18 @@ impl Download {
         self.state = State::Cancelled;
     }
     fn discard(&mut self) {
-        if let Some(buffer) = self.buffer.take() {
-            self.usage.set(self.usage.get() - buffer.size());
-        }
+        self.buffer = None;
+        self.usage.set(self.usage.get() - self.reserved);
+        self.reserved = 0;
+    }
+    pub fn allocate(&mut self, gpu: &Native) -> Result<w::Buffer, Error> {
+        let buffer = gpu.buffer(
+            self.reserved,
+            w::BufferUsages::COPY_DST | w::BufferUsages::MAP_READ,
+            false,
+        )?;
+        self.buffer = Some(buffer.clone());
+        Ok(buffer)
     }
     fn record(
         &mut self,
@@ -62,14 +73,14 @@ impl Download {
         bytes: u32,
         (row, pitch, rows): (u32, u32, u32),
         skip: u32,
-    ) -> Result<w::Buffer, Error> {
+    ) -> Result<(), Error> {
         if bytes != self.bytes || !matches!(self.state, State::Reserved) {
             return Err(Error::Graphics("wrong or busy readback slot"));
         }
         let size = u64::from(pitch)
             .checked_mul(u64::from(rows))
             .and_then(|n| n.checked_next_multiple_of(8))
-            .filter(|&n| usize::try_from(n).is_ok())
+            .filter(|&n| n <= gpu.limits.max_buffer_size && usize::try_from(n).is_ok())
             .ok_or(Error::InvalidLimits)?;
         let total = self
             .usage
@@ -77,19 +88,14 @@ impl Download {
             .checked_add(size)
             .filter(|&n| n <= limit)
             .ok_or(Error::Graphics("physical readback capacity exceeded"))?;
-        let buffer = gpu.buffer(
-            size,
-            w::BufferUsages::COPY_DST | w::BufferUsages::MAP_READ,
-            false,
-        )?;
         self.usage.set(total);
-        self.buffer = Some(buffer.clone());
+        self.reserved = size;
         self.row = row;
         self.pitch = pitch;
         self.rows = rows;
         self.skip = skip;
         self.state = State::Recorded;
-        Ok(buffer)
+        Ok(())
     }
     fn map(&mut self, done: u64, dst: &mut [u8]) -> Result<(bool, bool), Error> {
         if dst.len() != self.bytes as usize {
@@ -221,7 +227,7 @@ impl Frame<'_, '_> {
             .and_then(|n| n.checked_next_multiple_of(4))
             .ok_or(Error::InvalidLimits)?;
         let slot = self.dev.resources.downloads.get(dst.key())?;
-        let buffer = slot.borrow_mut().record(
+        slot.borrow_mut().record(
             &self.dev.gpu,
             self.dev.config.staging.readback_bytes,
             range.bytes,
@@ -232,7 +238,7 @@ impl Frame<'_, '_> {
         self.ops.push(Op::Copy(Copy::ReadBuffer {
             src,
             offset: offset.into(),
-            dst: buffer,
+            dst: slot.clone(),
             bytes: bytes.into(),
         }));
         Ok(())
@@ -249,7 +255,7 @@ impl Frame<'_, '_> {
         let layout @ (_, pitch, rows) = transfer::rows(image.desc.format, rect)?;
         let src = image.handle.texture.clone();
         let slot = self.dev.resources.downloads.get(dst.key())?;
-        let buffer = slot.borrow_mut().record(
+        slot.borrow_mut().record(
             &self.dev.gpu,
             self.dev.config.staging.readback_bytes,
             bytes,
@@ -260,7 +266,7 @@ impl Frame<'_, '_> {
         self.ops.push(Op::Copy(Copy::ReadTexture {
             src,
             rect,
-            dst: buffer,
+            dst: slot.clone(),
             pitch,
             rows,
         }));

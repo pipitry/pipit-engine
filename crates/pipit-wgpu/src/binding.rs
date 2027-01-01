@@ -2,74 +2,141 @@ use super::*;
 use pshd::portable::locations;
 
 pub(crate) type Groups = Vec<Option<w::BindGroupLayout>>;
-pub(crate) type Bound = Vec<(u32, w::BindGroup, Vec<u32>)>;
+// Draws share entries in the frame's binding plan. Resolve the page numbers
+// only after the entire transaction has passed physical staging preflight.
+pub(crate) type Bound = Vec<usize>;
+pub(crate) type Resolved = (u32, w::BindGroup, Vec<u32>);
+pub(crate) struct Pending {
+    index: u32,
+    layout: w::BindGroupLayout,
+    items: Vec<(u32, Planned)>,
+    offsets: Vec<u32>,
+}
+enum Planned {
+    Ready(Item),
+    Uniform(usize, u64),
+}
+impl Pending {
+    pub fn resolve(
+        self,
+        gpu: &Native,
+        buffers: &[w::Buffer],
+        cache: &mut GroupCache,
+        metrics: &mut BackendMetrics,
+    ) -> Result<Resolved, Error> {
+        let items = self
+            .items
+            .into_iter()
+            .map(|(binding, item)| {
+                let item = match item {
+                    Planned::Ready(item) => item,
+                    Planned::Uniform(page, size) => Item::Buffer(buffers[page].clone(), 0, size),
+                };
+                (binding, item)
+            })
+            .collect();
+        Ok((
+            self.index,
+            cache.bind(gpu, &self.layout, items, metrics)?,
+            self.offsets,
+        ))
+    }
+}
 
-pub(crate) struct Page {
-    pub buffer: w::Buffer,
-    pub data: Vec<u8>,
+struct Page {
+    logical_limit: u64,
+    end: u64,
+    data: Vec<u8>,
+    // Compact source bytes, dynamically aligned destination bytes, copy size.
+    spans: Vec<(u64, u64, u64)>,
 }
 #[derive(Default)]
 pub(crate) struct Arena {
-    pub pages: Vec<Page>,
-    current: usize,
+    pages: Vec<Page>,
 }
 impl Arena {
-    pub fn reset(&mut self) {
-        for page in &mut self.pages {
-            page.data.clear()
-        }
-        self.current = 0;
-    }
     fn uniform(
         &mut self,
         gpu: &Native,
         limits: UniformLimits,
         data: &[u8],
-        metrics: &mut BackendMetrics,
-        cache: &mut GroupCache,
-    ) -> Result<(w::Buffer, u32), Error> {
-        let align = gpu.limits.min_uniform_buffer_offset_alignment as usize;
-        let size = data.len().next_multiple_of(4);
-        while let Some(p) = self.pages.get(self.current) {
-            if p.data.is_empty()
-                || p.data.len().next_multiple_of(align) + size <= p.buffer.size() as usize
-            {
-                break;
-            }
-            self.current += 1;
-        }
+    ) -> Result<(usize, u32), Error> {
+        let align = u64::from(gpu.limits.min_uniform_buffer_offset_alignment);
+        let size = (data.len() as u64).next_multiple_of(4);
         if self
             .pages
-            .get(self.current)
-            .is_none_or(|p| p.buffer.size() < size as u64)
+            .last()
+            .is_none_or(|p| p.end.next_multiple_of(align) + size > p.logical_limit)
         {
-            if self.current >= limits.max_pages {
+            if self.pages.len() >= limits.max_pages {
                 return Err(Error::Graphics("uniform arena exhausted"));
             }
-            let bytes = u64::from(limits.page_bytes).max(size as u64);
+            self.pages.push(Page {
+                logical_limit: u64::from(limits.page_bytes).max(size),
+                end: 0,
+                data: Vec::new(),
+                spans: Vec::new(),
+            });
+        }
+        let index = self.pages.len() - 1;
+        let page = &mut self.pages[index];
+        let offset = page.end.next_multiple_of(align);
+        let start = page.data.len();
+        page.data.extend_from_slice(data);
+        page.data.resize(start + size as usize, 0);
+        page.spans.push((start as u64, offset, size));
+        page.end = offset + size;
+        Ok((index, offset as u32))
+    }
+    pub fn preflight(&self, plan: &mut upload::Plan) -> Result<Vec<upload::Placement>, Error> {
+        self.pages
+            .iter()
+            .map(|p| plan.reserve(p.data.len() as u64))
+            .collect()
+    }
+    pub fn prepare(
+        &self,
+        gpu: &Native,
+        buffers: &mut Vec<w::Buffer>,
+        cache: &mut GroupCache,
+        metrics: &mut BackendMetrics,
+    ) -> Result<(), Error> {
+        for (i, page) in self.pages.iter().enumerate() {
+            if buffers
+                .get(i)
+                .is_some_and(|b| b.size() >= page.logical_limit)
+            {
+                continue;
+            }
             let buffer = gpu.buffer(
-                bytes,
+                page.logical_limit,
                 w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
                 false,
             )?;
-            if let Some(page) = self.pages.get_mut(self.current) {
-                // Only a page cleared by reset on a retired flight can grow.
-                cache.remove_buffer(&page.buffer);
-                page.buffer = buffer;
+            if let Some(old) = buffers.get_mut(i) {
+                cache.remove_buffer(old);
+                *old = buffer;
             } else {
-                self.pages.push(Page {
-                    buffer,
-                    data: Vec::new(),
-                });
+                buffers.push(buffer);
             }
             metrics.uniform_pages += 1;
         }
-        let page = &mut self.pages[self.current];
-        let offset = page.data.len().next_multiple_of(align);
-        page.data.resize(offset + size, 0);
-        page.data[offset..offset + data.len()].copy_from_slice(data);
-        metrics.uniform_bytes += data.len() as u64;
-        Ok((page.buffer.clone(), offset as u32))
+        Ok(())
+    }
+    pub fn encode(
+        &self,
+        buffers: &[w::Buffer],
+        locations: Vec<upload::Placement>,
+        staging: &mut upload::Uploads<'_>,
+        encoder: &mut w::CommandEncoder,
+    ) -> Result<(), Error> {
+        for ((page, buffer), location) in self.pages.iter().zip(buffers).zip(locations) {
+            let (stage, local) = staging.put(location, &page.data, None)?;
+            for &(src, dst, bytes) in &page.spans {
+                encoder.copy_buffer_to_buffer(&stage, local + src, buffer, dst, bytes);
+            }
+        }
+        Ok(())
     }
 }
 #[test]
@@ -98,22 +165,22 @@ fn retired_uniform_page_grows_in_either_order_and_evicts_its_bindings() -> Resul
         let mut arena = Arena::default();
         let mut cache = GroupCache::default();
         let mut metrics = BackendMetrics::default();
-        let (first, _) = arena.uniform(&gpu, limits, &vec![1; cold], &mut metrics, &mut cache)?;
+        let mut buffers = Vec::new();
+        arena.uniform(&gpu, limits, &vec![1; cold])?;
+        arena.prepare(&gpu, &mut buffers, &mut cache, &mut metrics)?;
+        let first = buffers[0].clone();
         cache.bind(
             &gpu,
             &layout,
             vec![(0, Item::Buffer(first.clone(), 0, 16))],
             &mut metrics,
         )?;
-        assert!(
-            arena
-                .uniform(&gpu, limits, &[0; 512], &mut metrics, &mut cache)
-                .is_err()
-        );
+        assert!(arena.uniform(&gpu, limits, &[0; 512]).is_err());
         assert_eq!(cache.0.len(), 1);
-        arena.reset();
-        let (next, offset) =
-            arena.uniform(&gpu, limits, &vec![2; hot], &mut metrics, &mut cache)?;
+        arena = Arena::default();
+        let (_, offset) = arena.uniform(&gpu, limits, &vec![2; hot])?;
+        arena.prepare(&gpu, &mut buffers, &mut cache, &mut metrics)?;
+        let next = buffers[0].clone();
         assert_eq!(offset, 0);
         assert_eq!(arena.pages.len(), 1);
         assert_eq!(first == next, cold >= hot);
@@ -209,15 +276,10 @@ impl Frame<'_, '_> {
             let index = slot.group as usize;
             let item = match b.resource {
                 Uniform(data) => {
-                    let (buf, offset) = dev.flights[self.slot].arena.uniform(
-                        gpu,
-                        dev.config.uniform,
-                        data,
-                        &mut dev.metrics,
-                        &mut dev.groups,
-                    )?;
+                    let (page, offset) = self.arena.uniform(gpu, dev.config.uniform, data)?;
+                    dev.metrics.uniform_bytes += data.len() as u64;
                     offsets[index].push(offset);
-                    Item::Buffer(buf, 0, abi.bytes.into())
+                    Planned::Uniform(page, abi.bytes.into())
                 }
                 ReadBuffer(range) | WriteBuffer(range) => {
                     let buf = r.buffer(range)?;
@@ -233,7 +295,7 @@ impl Frame<'_, '_> {
                     } else {
                         self.journal.record(&buf.stream.contents, 0);
                     }
-                    Item::Buffer(buf.raw.clone(), 0, range.bytes.into())
+                    Planned::Ready(Item::Buffer(buf.raw.clone(), 0, range.bytes.into()))
                 }
                 Sampled { texture, .. } | ReadTexture(texture) | WriteTexture(texture) => {
                     let image = r.images.get(texture)?;
@@ -244,13 +306,15 @@ impl Frame<'_, '_> {
                     )?;
                     if let Sampled { sampler, .. } = b.resource {
                         let loc = separate.ok_or(Error::Shader("missing sampler"))?;
-                        items[index]
-                            .push((loc.binding, Item::Sampler(r.samplers.get(sampler)?.clone())));
+                        items[index].push((
+                            loc.binding,
+                            Planned::Ready(Item::Sampler(r.samplers.get(sampler)?.clone())),
+                        ));
                     }
                     if matches!(b.resource, WriteTexture(_)) {
                         self.journal.record(&image.contents, 0);
                     }
-                    Item::View(image.handle.view.clone())
+                    Planned::Ready(Item::View(image.handle.view.clone()))
                 }
             };
             items[index].push((slot.binding, item));
@@ -262,8 +326,13 @@ impl Frame<'_, '_> {
                     .get(i)
                     .and_then(Option::as_ref)
                     .ok_or(Error::Shader("missing group"))?;
-                let group = dev.groups.bind(gpu, layout, list, &mut dev.metrics)?;
-                bound.push((i as u32, group, std::mem::take(&mut offsets[i])));
+                bound.push(self.pending.len());
+                self.pending.push(Pending {
+                    index: i as u32,
+                    layout: layout.clone(),
+                    items: list,
+                    offsets: std::mem::take(&mut offsets[i]),
+                });
             }
         }
         Ok(bound)

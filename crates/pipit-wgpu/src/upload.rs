@@ -43,6 +43,35 @@ impl Plan {
     }
 }
 
+// Pack anonymous streams into one grow-only target per retired flight. The
+// 512-byte logical transfer alignment already covers each 4-byte copy tail.
+#[derive(Default)]
+pub(crate) struct Indices(Option<w::Buffer>);
+impl Indices {
+    pub fn prepare(
+        &mut self,
+        gpu: &Native,
+        bytes: u64,
+        max: u32,
+    ) -> Result<Option<&w::Buffer>, Error> {
+        if bytes == 0 {
+            return Ok(None);
+        }
+        if self.0.as_ref().is_none_or(|buf| buf.size() < bytes) {
+            let limit = u64::from(max)
+                .next_multiple_of(4)
+                .min(gpu.limits.max_buffer_size);
+            let capacity = bytes.next_power_of_two().min(limit);
+            self.0 = Some(gpu.buffer(
+                capacity,
+                w::BufferUsages::INDEX | w::BufferUsages::COPY_DST,
+                false,
+            )?);
+        }
+        Ok(self.0.as_ref())
+    }
+}
+
 pub(crate) struct Uploads<'a> {
     gpu: &'a Native,
     baseline: u64,

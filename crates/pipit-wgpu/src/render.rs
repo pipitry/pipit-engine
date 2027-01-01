@@ -8,18 +8,27 @@ pub(crate) struct Batch {
     depth: Option<w::TextureView>,
     draws: Vec<Draw>,
 }
+enum Index {
+    Named(w::Buffer),
+    Anonymous,
+}
 struct Draw {
     pipeline: Rc<Graphics>,
     bound: Bound,
     viewport: Rect,
     scissor: Rect,
     buffers: Vec<(w::Buffer, BufferRange)>,
-    index: Option<(w::Buffer, BufferRange, w::IndexFormat)>,
+    index: Option<(Index, BufferRange, w::IndexFormat)>,
     count: u32,
     instances: u32,
 }
 impl Batch {
-    pub fn encode(&self, encoder: &mut w::CommandEncoder) {
+    pub fn encode(
+        &self,
+        encoder: &mut w::CommandEncoder,
+        groups: &[binding::Resolved],
+        indices: Option<&w::Buffer>,
+    ) -> Result<(), Error> {
         let color = w::RenderPassColorAttachment {
             view: &self.color,
             depth_slice: None,
@@ -70,7 +79,8 @@ impl Batch {
             );
             let s = d.scissor;
             pass.set_scissor_rect(s.x, s.y, s.width, s.height);
-            for (i, g, offsets) in &d.bound {
+            for &group in &d.bound {
+                let (i, g, offsets) = &groups[group];
                 pass.set_bind_group(*i, g, offsets);
             }
             for (i, (buf, r)) in d.buffers.iter().enumerate() {
@@ -80,6 +90,10 @@ impl Batch {
                 );
             }
             if let Some((buf, r, format)) = &d.index {
+                let buf = match buf {
+                    Index::Named(b) => b,
+                    Index::Anonymous => indices.ok_or(Error::InvalidLimits)?,
+                };
                 pass.set_index_buffer(
                     buf.slice(u64::from(r.offset)..u64::from(r.offset + r.bytes)),
                     *format,
@@ -89,6 +103,7 @@ impl Batch {
                 pass.draw(0..d.count, 0..d.instances);
             }
         }
+        Ok(())
     }
 }
 impl Frame<'_, '_> {
@@ -196,31 +211,10 @@ impl Frame<'_, '_> {
                     {
                         return Err(Error::Graphics("invalid device index stream"));
                     }
-                    (b.raw.clone(), r)
+                    (Index::Named(b.raw.clone()), r)
                 } else {
-                    let data = i.bytes();
-                    let location =
-                        self.charge(data.len(), (data.len() as u64).next_multiple_of(4))?;
-                    let raw = self.dev.gpu.buffer(
-                        (data.len() as u64).next_multiple_of(4),
-                        w::BufferUsages::INDEX | w::BufferUsages::COPY_DST,
-                        false,
-                    )?;
-                    self.ops.push(Op::Copy(Copy::Buffer {
-                        dst: raw.clone(),
-                        offset: 0,
-                        location,
-                        data: transfer::padded(data),
-                    }));
-                    (
-                        raw,
-                        BufferRange {
-                            buffer: 0,
-                            capacity: data.len() as u32,
-                            offset: 0,
-                            bytes: data.len() as u32,
-                        },
-                    )
+                    let range = self.anonymous(i.bytes())?;
+                    (Index::Anonymous, range)
                 };
                 (
                     Some((

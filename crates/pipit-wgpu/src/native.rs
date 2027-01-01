@@ -19,6 +19,8 @@ pub(crate) struct Native {
     pub adapter: w::Adapter,
     pub limits: w::Limits,
     pub name: String,
+    #[cfg(test)]
+    pub buffer_creations: std::cell::Cell<usize>,
     lost: Arc<AtomicBool>,
     uncaptured: Arc<AtomicBool>,
 }
@@ -77,6 +79,8 @@ impl Native {
             adapter,
             limits,
             name,
+            #[cfg(test)]
+            buffer_creations: Default::default(),
             lost,
             uncaptured,
         })
@@ -157,6 +161,8 @@ impl Native {
             return Err(Error::InvalidLimits);
         }
         self.scoped("create buffer", || {
+            #[cfg(test)]
+            self.buffer_creations.set(self.buffer_creations.get() + 1);
             self.device.create_buffer(&w::BufferDescriptor {
                 label: None,
                 size,

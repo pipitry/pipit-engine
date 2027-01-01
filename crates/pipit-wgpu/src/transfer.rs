@@ -19,13 +19,13 @@ pub(crate) enum Copy {
     ReadBuffer {
         src: w::Buffer,
         offset: u64,
-        dst: w::Buffer,
+        dst: readback::Shared,
         bytes: u64,
     },
     ReadTexture {
         src: w::Texture,
         rect: Rect,
-        dst: w::Buffer,
+        dst: readback::Shared,
         pitch: u32,
         rows: u32,
     },
@@ -152,6 +152,7 @@ impl Copy {
     pub fn encode(
         &self,
         encoder: &mut w::CommandEncoder,
+        gpu: &Native,
         stages: &mut upload::Uploads<'_>,
     ) -> Result<(), Error> {
         match self {
@@ -186,7 +187,13 @@ impl Copy {
                 offset,
                 dst,
                 bytes,
-            } => encoder.copy_buffer_to_buffer(src, *offset, dst, 0, *bytes),
+            } => encoder.copy_buffer_to_buffer(
+                src,
+                *offset,
+                &dst.borrow_mut().allocate(gpu)?,
+                0,
+                *bytes,
+            ),
             Self::ReadTexture {
                 src,
                 rect,
@@ -195,7 +202,7 @@ impl Copy {
                 rows,
             } => encoder.copy_texture_to_buffer(
                 image(src, *rect),
-                region(dst, *pitch, *rows),
+                region(&dst.borrow_mut().allocate(gpu)?, *pitch, *rows),
                 extent(rect.width, rect.height),
             ),
         }

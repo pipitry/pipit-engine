@@ -1,10 +1,13 @@
 use super::*;
 use binding::Arena;
+#[cfg(test)]
+mod tests;
 use std::{marker::PhantomData, sync::atomic::Ordering};
 
 #[derive(Default)]
 pub(crate) struct Flight {
-    pub arena: Arena,
+    pub uniforms: Vec<w::Buffer>,
+    pub indices: upload::Indices,
     pub upload: Option<w::Buffer>,
     pub staging: Vec<w::Buffer>,
     pub captures: Vec<readback::Shared>,
@@ -22,8 +25,20 @@ impl Flight {
         }
     }
 }
+struct Encoded {
+    command: w::CommandBuffer,
+    allocated: usize,
+    reused: u64,
+    render_passes: u64,
+    mip_passes: u64,
+}
 pub(crate) enum Op {
     Copy(Copy),
+    Indices {
+        location: upload::Placement,
+        offset: u64,
+        data: Vec<u8>,
+    },
     Render(render::Batch),
     Compute(Rc<Compute>, binding::Bound, [u32; 3]),
     Mipmap(w::Texture, TextureFormat),
@@ -34,7 +49,10 @@ pub struct Frame<'f, 'tx> {
     pub(crate) dev: &'f mut GraphicsDevice,
     pub(crate) journal: Journal,
     pub(crate) ops: Vec<Op>,
-    pub(crate) slot: usize,
+    slot: usize,
+    pub(crate) arena: Arena,
+    pub(crate) pending: Vec<binding::Pending>,
+    index_bytes: u64,
     failed: bool,
     uncertain: bool,
     transfer_bytes: u32,
@@ -66,11 +84,13 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             ));
         }
         dev.flights[slot].staging.clear();
-        dev.flights[slot].arena.reset();
         Ok(Self {
             plan: upload::Plan::new(dev.config),
             dev,
             slot,
+            arena: Arena::default(),
+            pending: Vec::new(),
+            index_bytes: 0,
             journal: Default::default(),
             ops: Vec::new(),
             failed: false,
@@ -110,38 +130,52 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         self.uploads += 1;
         Ok(placement)
     }
+    pub(crate) fn anonymous(&mut self, data: &[u8]) -> Result<BufferRange, Error> {
+        let size = (data.len() as u64).next_multiple_of(4);
+        let location = self.charge(data.len(), size)?;
+        let offset = self.index_bytes;
+        self.index_bytes = offset
+            .checked_add(size)
+            .filter(|&n| n <= self.dev.gpu.limits.max_buffer_size)
+            .ok_or(Error::InvalidLimits)?;
+        self.ops.push(Op::Indices {
+            location,
+            offset,
+            data: transfer::padded(data),
+        });
+        Ok(BufferRange {
+            buffer: 0,
+            capacity: self.index_bytes as u32,
+            offset: offset as u32,
+            bytes: data.len() as u32,
+        })
+    }
     pub(crate) fn submit(self) -> Result<Receipt, Error> {
         if self.ops.is_empty() && !self.failed {
             return Ok(Receipt::Idle);
         }
         self.submit_with(|_| Ok(None)).map(|(receipt, _)| receipt)
     }
-    pub(crate) fn submit_with(
-        mut self,
-        acquire: impl FnOnce(&Native) -> Result<Option<(w::CommandBuffer, w::SurfaceTexture)>, Error>,
-    ) -> Result<(Receipt, Result<bool, Error>), Error> {
-        if self.failed {
-            return Err(Error::Graphics("transaction already failed"));
-        }
-        let serial = self
-            .dev
-            .stats
-            .submitted
-            .checked_add(1)
-            .ok_or(Error::Graphics("submission serial exhausted"))?;
+    fn encode(&mut self) -> Result<Encoded, Error> {
         let dev = &mut *self.dev;
         let slot = &mut dev.flights[self.slot];
-        let pages = slot
-            .arena
-            .pages
-            .iter()
-            .filter(|p| !p.data.is_empty())
-            .map(|p| {
-                self.plan
-                    .reserve(p.data.len() as u64)
-                    .map(|location| (p, location))
-            })
+        let pages = self.arena.preflight(&mut self.plan)?;
+        self.arena.prepare(
+            &dev.gpu,
+            &mut slot.uniforms,
+            &mut dev.groups,
+            &mut dev.metrics,
+        )?;
+        let resolved = self
+            .pending
+            .drain(..)
+            .map(|g| g.resolve(&dev.gpu, &slot.uniforms, &mut dev.groups, &mut dev.metrics))
             .collect::<Result<Vec<_>, _>>()?;
+        // Creating an INDEX buffer enqueues a tail clear in wgpu-core. Never
+        // do it before all validation, including uniform staging, has passed.
+        let indices =
+            slot.indices
+                .prepare(&dev.gpu, self.index_bytes, dev.config.transfer.max_bytes)?;
         let mut staging =
             upload::Uploads::new(&dev.gpu, dev.config.transfer.baseline, slot.upload.take());
         let mut render_passes = 0;
@@ -150,27 +184,34 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             dev.gpu
                 .scoped("encode and finish transaction", || -> Result<_, Error> {
                     let mut encoder = dev.gpu.device.create_command_encoder(&Default::default());
-                    for (page, location) in pages {
-                        let (stage, local) = staging.put(location, &page.data, None)?;
-                        encoder.copy_buffer_to_buffer(
-                            &stage,
-                            local,
-                            &page.buffer,
-                            0,
-                            page.data.len() as u64,
-                        );
-                    }
+                    self.arena
+                        .encode(&slot.uniforms, pages, &mut staging, &mut encoder)?;
                     for op in &self.ops {
                         match op {
-                            Op::Copy(copy) => copy.encode(&mut encoder, &mut staging)?,
+                            Op::Copy(copy) => copy.encode(&mut encoder, &dev.gpu, &mut staging)?,
+                            Op::Indices {
+                                location,
+                                offset,
+                                data,
+                            } => {
+                                let (stage, local) = staging.put(*location, data, None)?;
+                                encoder.copy_buffer_to_buffer(
+                                    &stage,
+                                    local,
+                                    indices.ok_or(Error::InvalidLimits)?,
+                                    *offset,
+                                    data.len() as u64,
+                                );
+                            }
                             Op::Render(batch) => {
-                                batch.encode(&mut encoder);
+                                batch.encode(&mut encoder, &resolved, indices)?;
                                 render_passes += 1;
                             }
                             Op::Compute(p, groups, grid) => {
                                 let mut pass = encoder.begin_compute_pass(&Default::default());
                                 pass.set_pipeline(&p.pipeline);
-                                for (i, g, offsets) in groups {
+                                for &group in groups {
+                                    let (i, g, offsets) = &resolved[group];
                                     pass.set_bind_group(*i, g, offsets);
                                 }
                                 pass.dispatch_workgroups(grid[0], grid[1], grid[2]);
@@ -186,6 +227,36 @@ impl<'f, 'tx> Frame<'f, 'tx> {
                     slot.staging = transient;
                     Ok(encoder.finish())
                 })??;
+        Ok(Encoded {
+            command,
+            allocated: staging.allocated,
+            reused: staging.reused,
+            render_passes,
+            mip_passes,
+        })
+    }
+    pub(crate) fn submit_with(
+        mut self,
+        acquire: impl FnOnce(&Native) -> Result<Option<(w::CommandBuffer, w::SurfaceTexture)>, Error>,
+    ) -> Result<(Receipt, Result<bool, Error>), Error> {
+        if self.failed {
+            return Err(Error::Graphics("transaction already failed"));
+        }
+        let serial = self
+            .dev
+            .stats
+            .submitted
+            .checked_add(1)
+            .ok_or(Error::Graphics("submission serial exhausted"))?;
+        let Encoded {
+            command,
+            allocated,
+            reused,
+            render_passes,
+            mip_passes,
+        } = self.encode()?;
+        let dev = &mut *self.dev;
+        let slot = &mut dev.flights[self.slot];
         // No application work or scene encoding happens while holding a drawable.
         let (present, drawable) = match acquire(&dev.gpu) {
             Ok(Some((cmd, drawable))) => (Some(cmd), Ok(Some(drawable))),
@@ -215,8 +286,8 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         slot.captures.clone_from(&self.readbacks);
         slot.serial = serial;
         slot.index = Some(index);
-        dev.stats.allocated_sets += staging.allocated;
-        dev.stats.reused_sets += staging.reused;
+        dev.stats.allocated_sets += allocated;
+        dev.stats.reused_sets += reused;
         dev.stats.transient_sets += slot.staging.len() as u64;
         dev.stats.submitted = serial;
         let done = dev.done.clone();

@@ -171,6 +171,30 @@ pub fn bind(slot: u32, resource: Resource<'_>) -> ComputeBinding<'_> {
 pub fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
+pub fn with_constant<R>(size: u32, run: impl FnOnce(&Program<'_>) -> Result<R>) -> Result<R> {
+    let vl = layout(Stage::Vertex, [0; 3], &[]);
+    let fl = layout(Stage::Fragment, [0; 3], &[(Kind::Uniform, 0, size)]);
+    let vb = fixture!("triangle", "position", &vl);
+    let code = format!(
+        "struct Params {{ colors: array<vec4<f32>, {}>, }}
+        @group(3) @binding(0) var<uniform> p: Params;
+        @fragment fn pipit_main() -> @location(0) vec4<f32> {{ return p.colors[0]; }}",
+        size / 16
+    );
+    let fb = package_with("constant", &fl, &[(Format::Wgsl, code.as_bytes())]);
+    run(&Program {
+        vertex: StageSpec {
+            shader: &Shader::from_bytes(&vb)?,
+            entry: "position",
+            layout: &vl,
+        },
+        fragment: StageSpec {
+            shader: &Shader::from_bytes(&fb)?,
+            entry: "constant",
+            layout: &fl,
+        },
+    })
+}
 pub fn draw(
     f: &mut Frame<'_, '_>,
     id: CustomPipelineId<'_>,
