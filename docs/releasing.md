@@ -5,6 +5,11 @@ keeps the 24 public packages in the `pipit` version group, inheriting the same
 workspace version. `pipit-xtask` is private. An archive check is local: it does
 not create a crate, reserve a name or prove that a registry upload will succeed.
 
+During `0.x`, releases default to a patch bump (`0.2.0` → `0.2.1`), even for
+`feat:` commits. We disable `cargo-semver-checks` in release-plz, so only
+explicitly marked breaking changes trigger a minor bump. Use `!:` in the
+commit header (e.g. `feat!:`) or a `BREAKING CHANGE:` footer.
+
 ## Before enabling publication
 
 Use a clean checkout, the [pinned toolchain](../rust-toolchain.toml), Python 3.11+,
@@ -48,8 +53,8 @@ on `main` offers two commands:
 - `release-pr` (default) only prepares a release PR. It does not need registry
   access. Enable GitHub Actions PR creation in repository settings, or configure
   a suitably scoped `RELEASE_PR_TOKEN`. A PR created with `GITHUB_TOKEN` may not
-  trigger another workflow automatically. The job uses SHA-256-verified SDL3 and
-  SDL3_ttf headers so `cargo-semver-checks` can build the `sdl` and `ttf` APIs.
+  trigger another workflow automatically. The job still provides SHA-256-verified
+  SDL3 and SDL3_ttf headers for the `sdl` and `ttf` APIs.
 - `release` checks for successful push CI on the selected SHA before publishing.
   It does not create a PR. `release_always = false` still applies: release-plz
   expects the commit to be associated with a merged release PR. A manual run
@@ -117,6 +122,9 @@ GitHub identity for a short-lived token; the OIDC step must omit the
 publishing, remove the secret and clear the variable.
 
 ## 中文摘要
+
+`0.x` 期间默认只升 patch（如 `0.2.0` → `0.2.1`），新增功能也不例外。
+只有在提交标题用 `!:` 或在提交尾注用 `BREAKING CHANGE:` 标记破坏性变更时，才升 minor。
 
 首次发布须使用限定为 `pipit-*` 的短期令牌，将其保存为 Actions 密钥 `CARGO_REGISTRY_TOKEN`。
 按上表五层顺序发布 24 个包，等待上游版本在索引中可见。遇到 429 时遵守服务端退避时间，核对已成功的版本后再续发，不并行重试。

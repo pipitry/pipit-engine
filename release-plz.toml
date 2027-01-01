@@ -1,6 +1,10 @@
 # All public members also inherit workspace.package.version. This keeps the
 # version uniform even when a release touches only one extension.
 [workspace]
+# In 0.x, default to patch bumps (0.2.0 -> 0.2.1), even for features.
+# For a minor bump, mark a breaking change with !: or a BREAKING CHANGE: footer.
+features_always_increment_minor = false
+semver_check = false
 release_always = false
 changelog_update = true
 git_release_enable = true
