@@ -24,6 +24,12 @@ mod shader;
 mod transfer;
 mod upload;
 
+#[cfg(test)]
+extern crate self as pipit_wgpu;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
 use binding::{GroupCache, Groups};
 use capabilities::pixel;
 pub use config::*;

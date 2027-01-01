@@ -49,6 +49,13 @@ when recording fails. A submission receipt does not imply GPU completion.
 
 Reserve readback metadata before recording, then poll with map_readback or wait
 with map_readback_wait. Images are returned as tightly packed rows.
+`transfer.max_bytes` bounds uploads and synchronous reads, not reserved
+asynchronous captures. `DeviceConfig::staging` caps physical upload buffers
+per flight (including the aligned baseline and uniforms) and readback buffers
+across the device, including 256-byte row pitches. Release readback handles
+when finished; cancelled copies remain charged until the owning flight retires.
+An Offscreen map callback failure consumes that result and returns an error;
+subsequent results remain in FIFO order.
 Use DeviceIdentity when keeping resource handles across sessions.
 
 See [shader layouts](https://github.com/pipitry/pipit-engine/blob/main/docs/shaders.md)

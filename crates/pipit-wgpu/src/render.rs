@@ -199,7 +199,8 @@ impl Frame<'_, '_> {
                     (b.raw.clone(), r)
                 } else {
                     let data = i.bytes();
-                    self.charge(data.len() as u32, true)?;
+                    let location =
+                        self.charge(data.len(), (data.len() as u64).next_multiple_of(4))?;
                     let raw = self.dev.gpu.buffer(
                         (data.len() as u64).next_multiple_of(4),
                         w::BufferUsages::INDEX | w::BufferUsages::COPY_DST,
@@ -208,6 +209,7 @@ impl Frame<'_, '_> {
                     self.ops.push(Op::Copy(Copy::Buffer {
                         dst: raw.clone(),
                         offset: 0,
+                        location,
                         data: transfer::padded(data),
                     }));
                     (

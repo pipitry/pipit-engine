@@ -26,16 +26,23 @@ impl Arena {
         limits: UniformLimits,
         data: &[u8],
         metrics: &mut BackendMetrics,
+        cache: &mut GroupCache,
     ) -> Result<(w::Buffer, u32), Error> {
         let align = gpu.limits.min_uniform_buffer_offset_alignment as usize;
         let size = data.len().next_multiple_of(4);
         while let Some(p) = self.pages.get(self.current) {
-            if p.data.len().next_multiple_of(align) + size <= p.buffer.size() as usize {
+            if p.data.is_empty()
+                || p.data.len().next_multiple_of(align) + size <= p.buffer.size() as usize
+            {
                 break;
             }
             self.current += 1;
         }
-        if self.current == self.pages.len() {
+        if self
+            .pages
+            .get(self.current)
+            .is_none_or(|p| p.buffer.size() < size as u64)
+        {
             if self.current >= limits.max_pages {
                 return Err(Error::Graphics("uniform arena exhausted"));
             }
@@ -45,10 +52,16 @@ impl Arena {
                 w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
                 false,
             )?;
-            self.pages.push(Page {
-                buffer,
-                data: Vec::new(),
-            });
+            if let Some(page) = self.pages.get_mut(self.current) {
+                // Only a page cleared by reset on a retired flight can grow.
+                cache.remove_buffer(&page.buffer);
+                page.buffer = buffer;
+            } else {
+                self.pages.push(Page {
+                    buffer,
+                    data: Vec::new(),
+                });
+            }
             metrics.uniform_pages += 1;
         }
         let page = &mut self.pages[self.current];
@@ -59,6 +72,56 @@ impl Arena {
         Ok((page.buffer.clone(), offset as u32))
     }
 }
+#[test]
+fn retired_uniform_page_grows_in_either_order_and_evicts_its_bindings() -> Result<(), Error> {
+    let gpu = Native::open(AdapterPolicy::HighPerformance)?;
+    let layout = gpu
+        .device
+        .create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[w::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: w::ShaderStages::VERTEX,
+                ty: w::BindingType::Buffer {
+                    ty: w::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+    let limits = UniformLimits {
+        page_bytes: 16,
+        max_pages: 1,
+    };
+    for (cold, hot) in [(16, 512), (512, 16)] {
+        let mut arena = Arena::default();
+        let mut cache = GroupCache::default();
+        let mut metrics = BackendMetrics::default();
+        let (first, _) = arena.uniform(&gpu, limits, &vec![1; cold], &mut metrics, &mut cache)?;
+        cache.bind(
+            &gpu,
+            &layout,
+            vec![(0, Item::Buffer(first.clone(), 0, 16))],
+            &mut metrics,
+        )?;
+        assert!(
+            arena
+                .uniform(&gpu, limits, &[0; 512], &mut metrics, &mut cache)
+                .is_err()
+        );
+        assert_eq!(cache.0.len(), 1);
+        arena.reset();
+        let (next, offset) =
+            arena.uniform(&gpu, limits, &vec![2; hot], &mut metrics, &mut cache)?;
+        assert_eq!(offset, 0);
+        assert_eq!(arena.pages.len(), 1);
+        assert_eq!(first == next, cold >= hot);
+        assert_eq!(cache.0.is_empty(), hot > cold);
+    }
+    Ok(())
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Item {
     View(w::TextureView),
@@ -116,6 +179,13 @@ impl GroupCache {
         metrics.bind_groups += 1;
         Ok(group)
     }
+    fn remove_buffer(&mut self, old: &w::Buffer) {
+        self.0.retain(|(_, items), _| {
+            !items
+                .iter()
+                .any(|(_, item)| matches!(item, Item::Buffer(buffer, ..) if buffer == old))
+        });
+    }
     pub fn invalidate(&mut self) {
         self.0.clear();
     }
@@ -144,6 +214,7 @@ impl Frame<'_, '_> {
                         dev.config.uniform,
                         data,
                         &mut dev.metrics,
+                        &mut dev.groups,
                     )?;
                     offsets[index].push(offset);
                     Item::Buffer(buf, 0, abi.bytes.into())

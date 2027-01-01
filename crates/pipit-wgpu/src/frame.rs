@@ -7,6 +7,7 @@ pub(crate) struct Flight {
     pub arena: Arena,
     pub upload: Option<w::Buffer>,
     pub staging: Vec<w::Buffer>,
+    pub captures: Vec<readback::Shared>,
     pub serial: u64,
     pub index: Option<w::SubmissionIndex>,
 }
@@ -15,6 +16,7 @@ impl Flight {
         if self.serial != 0 && self.serial <= done {
             stats.released_transient_sets += self.staging.len() as u64;
             self.staging.clear();
+            self.captures.clear();
             self.index = None;
             self.serial = 0;
         }
@@ -37,7 +39,7 @@ pub struct Frame<'f, 'tx> {
     uncertain: bool,
     transfer_bytes: u32,
     uploads: u64,
-    downloads: u64,
+    plan: upload::Plan,
     pub(crate) readbacks: Vec<readback::Shared>,
     brand: PhantomData<fn(&'tx ()) -> &'tx ()>,
 }
@@ -56,8 +58,17 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             })?;
             dev.completed(false)?;
         }
+        // Discard transients from a previous encode that never reached submit.
+        if dev.flights[slot].index.is_some() {
+            return Err(driver(
+                "retire staging",
+                "submission completion not observed",
+            ));
+        }
+        dev.flights[slot].staging.clear();
         dev.flights[slot].arena.reset();
         Ok(Self {
+            plan: upload::Plan::new(dev.config),
             dev,
             slot,
             journal: Default::default(),
@@ -66,7 +77,6 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             uncertain: false,
             transfer_bytes: 0,
             uploads: 0,
-            downloads: 0,
             readbacks: Vec::new(),
             brand: PhantomData,
         })
@@ -84,19 +94,21 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         }
         result
     }
-    pub(crate) fn charge(&mut self, bytes: u32, upload: bool) -> Result<(), Error> {
+    pub(crate) fn charge(
+        &mut self,
+        bytes: usize,
+        physical: u64,
+    ) -> Result<upload::Placement, Error> {
+        let bytes = u32::try_from(bytes).map_err(|_| Error::InvalidLimits)?;
         self.transfer_bytes = self
             .transfer_bytes
-            .next_multiple_of(512)
-            .checked_add(bytes)
+            .checked_next_multiple_of(512)
+            .and_then(|n| n.checked_add(bytes))
             .filter(|n| *n <= self.dev.config.transfer.max_bytes && bytes > 0)
             .ok_or(Error::Graphics("frame transfer capacity exceeded"))?;
-        if upload {
-            self.uploads += 1;
-        } else {
-            self.downloads += 1;
-        }
-        Ok(())
+        let placement = self.plan.reserve(physical)?;
+        self.uploads += 1;
+        Ok(placement)
     }
     pub(crate) fn submit(self) -> Result<Receipt, Error> {
         if self.ops.is_empty() && !self.failed {
@@ -119,6 +131,17 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             .ok_or(Error::Graphics("submission serial exhausted"))?;
         let dev = &mut *self.dev;
         let slot = &mut dev.flights[self.slot];
+        let pages = slot
+            .arena
+            .pages
+            .iter()
+            .filter(|p| !p.data.is_empty())
+            .map(|p| {
+                self.plan
+                    .reserve(p.data.len() as u64)
+                    .map(|location| (p, location))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut staging =
             upload::Uploads::new(&dev.gpu, dev.config.transfer.baseline, slot.upload.take());
         let mut render_passes = 0;
@@ -127,17 +150,15 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             dev.gpu
                 .scoped("encode and finish transaction", || -> Result<_, Error> {
                     let mut encoder = dev.gpu.device.create_command_encoder(&Default::default());
-                    for page in &slot.arena.pages {
-                        if !page.data.is_empty() {
-                            let (stage, local) = staging.put(&page.data)?;
-                            encoder.copy_buffer_to_buffer(
-                                &stage,
-                                local,
-                                &page.buffer,
-                                0,
-                                page.data.len() as u64,
-                            );
-                        }
+                    for (page, location) in pages {
+                        let (stage, local) = staging.put(location, &page.data, None)?;
+                        encoder.copy_buffer_to_buffer(
+                            &stage,
+                            local,
+                            &page.buffer,
+                            0,
+                            page.data.len() as u64,
+                        );
                     }
                     for op in &self.ops {
                         match op {
@@ -191,6 +212,7 @@ impl<'f, 'tx> Frame<'f, 'tx> {
         }
         self.uncertain = true;
         let index = index.ok_or(Error::RecoveryRequired)?;
+        slot.captures.clone_from(&self.readbacks);
         slot.serial = serial;
         slot.index = Some(index);
         dev.stats.allocated_sets += staging.allocated;
@@ -216,7 +238,7 @@ impl<'f, 'tx> Frame<'f, 'tx> {
             }
         }
         dev.stats.uploads += self.uploads;
-        dev.stats.downloads += self.downloads;
+        dev.stats.downloads += self.readbacks.len() as u64;
         dev.metrics.render_passes += render_passes;
         dev.metrics.mip_passes += mip_passes;
         self.journal.commit();

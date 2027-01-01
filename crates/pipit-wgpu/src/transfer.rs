@@ -3,11 +3,13 @@ use capabilities::extent;
 
 pub(crate) enum Copy {
     Buffer {
+        location: upload::Placement,
         dst: w::Buffer,
         offset: u64,
         data: Vec<u8>,
     },
     Texture {
+        location: upload::Placement,
         dst: w::Texture,
         rect: Rect,
         data: Vec<u8>,
@@ -33,17 +35,87 @@ pub(crate) fn padded(data: &[u8]) -> Vec<u8> {
     out.resize(data.len().next_multiple_of(4), 0);
     out
 }
-pub(crate) fn staging(gpu: &Native, data: &[u8]) -> Result<w::Buffer, Error> {
-    let buffer = gpu.buffer(data.len() as u64, w::BufferUsages::COPY_SRC, true)?;
-    {
-        let mut map = buffer
-            .get_mapped_range_mut(..)
-            .map_err(|e| driver("map upload", e))?;
-        map.copy_from_slice(data);
+#[test]
+fn tall_texture_is_compact_and_budgeted_before_staging() -> Result<(), Error> {
+    const PHYSICAL: u64 = 256 * 8192;
+    let config = DeviceConfig {
+        transfer: TransferLimits {
+            baseline: 512,
+            max_bytes: 64 << 20,
+        },
+        staging: StagingLimits {
+            upload_bytes: 512 + PHYSICAL * 2,
+            readback_bytes: PHYSICAL,
+        },
+        ..Default::default()
+    };
+    let mut d = GraphicsDevice::new(config)?;
+    let id = d.gpu_texture(TextureDesc {
+        size: [1, 8192],
+        format: TextureFormat::R8Unorm,
+        usage: TextureUsage::Sampled,
+        samples: SampleCount::One,
+    })?;
+    let full = Rect::full([1, 8192]);
+    let mut f = Frame::begin(&mut d)?;
+    f.write_texture(id, &[1; 8192])?;
+    f.patch_texture(id, full, &[2; 8192])?;
+    assert!(matches!(
+        f.patch_texture(id, full, &[3; 8192]),
+        Err(Error::Graphics("physical upload staging capacity exceeded"))
+    ));
+    assert_eq!(f.ops.len(), 2);
+    for op in &f.ops {
+        assert!(matches!(op, Op::Copy(Copy::Texture {data, ..}) if data.len() == 8192));
     }
-    buffer.unmap();
-    Ok(buffer)
+    assert!(f.submit().is_err());
+    assert_eq!(d.stats().transient_sets, 0);
+    let a = d.reserve_readback(8192)?;
+    let b = d.reserve_readback(8192)?;
+    let _ = d.frame(|f| {
+        f.write_texture(id, &[1; 8192])?;
+        for y in [0, 4096] {
+            f.patch_texture(
+                id,
+                Rect {
+                    x: 0,
+                    y,
+                    width: 1,
+                    height: 4096,
+                },
+                &[2; 4096],
+            )?;
+        }
+        f.download_region(id, full, a)
+    })?;
+    let mut bytes = [0; 8192];
+    d.map_readback_wait(a, &mut bytes)?;
+    assert_eq!(bytes, [2; 8192]);
+    assert!(matches!(
+        d.frame(|f| f.download_region(id, full, b)),
+        Err(Error::Graphics("physical readback capacity exceeded"))
+    ));
+    assert!(matches!(
+        d.resources.downloads.get(b.key())?.borrow().state,
+        readback::State::Reserved
+    ));
+    d.release_readback(a)?;
+    assert!(
+        d.frame(|f| {
+            f.download_region(id, full, b)?;
+            Err(Error::InvalidDispatch)
+        })
+        .is_err()
+    );
+    assert_eq!(d.resources.readback_usage.get(), 0);
+    let _ = d.frame(|f| f.download_region(id, full, b))?;
+    d.release_readback(b)?;
+    assert_eq!(d.resources.readback_usage.get(), PHYSICAL);
+    d.completed(true)?;
+    assert_eq!(d.resources.readback_usage.get(), 0);
+    Ok(())
 }
+
 fn image(texture: &w::Texture, rect: Rect) -> w::TexelCopyTextureInfo<'_> {
     w::TexelCopyTextureInfo {
         texture,
@@ -73,18 +145,24 @@ impl Copy {
         stages: &mut upload::Uploads<'_>,
     ) -> Result<(), Error> {
         match self {
-            Self::Buffer { dst, offset, data } => {
-                let (stage, local) = stages.put(data)?;
+            Self::Buffer {
+                location,
+                dst,
+                offset,
+                data,
+            } => {
+                let (stage, local) = stages.put(*location, data, None)?;
                 encoder.copy_buffer_to_buffer(&stage, local, dst, *offset, data.len() as u64);
             }
             Self::Texture {
+                location,
                 dst,
                 rect,
                 data,
                 pitch,
                 rows,
             } => {
-                let (stage, local) = stages.put(data)?;
+                let (stage, local) = stages.put(*location, data, Some((*pitch, *rows)))?;
                 let mut input = region(&stage, *pitch, *rows);
                 input.layout.offset = local;
                 encoder.copy_buffer_to_texture(
@@ -115,15 +193,18 @@ impl Copy {
     }
 }
 /// Row lengths are measured in blocks. Copy APIs require a 256-byte pitch.
-pub(crate) fn rows(format: TextureFormat, rect: Rect) -> (u32, u32, u32) {
+pub(crate) fn rows(format: TextureFormat, rect: Rect) -> Result<(u32, u32, u32), Error> {
     let f = pixel(format);
     let (bw, bh) = f.block_dimensions();
-    let row = rect.width.div_ceil(bw) * f.block_copy_size(None).unwrap_or(4);
-    (
-        row,
-        row.next_multiple_of(w::COPY_BYTES_PER_ROW_ALIGNMENT),
-        rect.height.div_ceil(bh),
-    )
+    let row = rect
+        .width
+        .div_ceil(bw)
+        .checked_mul(f.block_copy_size(None).ok_or(Error::InvalidLimits)?)
+        .ok_or(Error::InvalidLimits)?;
+    let pitch = row
+        .checked_next_multiple_of(w::COPY_BYTES_PER_ROW_ALIGNMENT)
+        .ok_or(Error::InvalidLimits)?;
+    Ok((row, pitch, rect.height.div_ceil(bh)))
 }
 impl Frame<'_, '_> {
     pub(crate) fn upload_buffer(
@@ -136,8 +217,9 @@ impl Frame<'_, '_> {
         let max = b.stream.upload(offset, data)?;
         let raw = b.raw.clone();
         self.journal.record(&b.stream.contents, max);
-        self.charge(data.len() as u32, true)?;
+        let location = self.charge(data.len(), (data.len() as u64).next_multiple_of(4))?;
         self.ops.push(Op::Copy(Copy::Buffer {
+            location,
             dst: raw,
             offset: offset.into(),
             data: padded(data),
@@ -161,19 +243,17 @@ impl Frame<'_, '_> {
         let mips = image.desc.usage == TextureUsage::Mipmapped;
         let raw = image.handle.texture.clone();
         self.journal.record(&image.contents, 0);
-        let (row, pitch, rows) = rows(format, rect);
-        let mut physical = vec![0; pitch as usize * rows as usize];
-        for (src, dst) in data
-            .chunks_exact(row as usize)
-            .zip(physical.chunks_exact_mut(pitch as usize))
-        {
-            dst[..row as usize].copy_from_slice(src);
-        }
-        self.charge(data.len() as u32, true)?;
+        let (_, pitch, rows) = rows(format, rect)?;
+        let physical = u64::from(pitch)
+            .checked_mul(u64::from(rows))
+            .filter(|&n| n <= self.dev.gpu.limits.max_buffer_size && usize::try_from(n).is_ok())
+            .ok_or(Error::InvalidLimits)?;
+        let location = self.charge(data.len(), physical)?;
         self.ops.push(Op::Copy(Copy::Texture {
             dst: raw.clone(),
             rect,
-            data: physical,
+            location,
+            data: data.to_vec(),
             pitch,
             rows,
         }));

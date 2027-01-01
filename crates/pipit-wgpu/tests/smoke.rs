@@ -78,6 +78,10 @@ fn metal_transfers_and_transactions() -> Result<(), Box<dyn std::error::Error>> 
             8,
             DeviceConfig {
                 shader_policy: policy,
+                transfer: TransferLimits {
+                    baseline: 512,
+                    max_bytes: 512,
+                },
                 ..Default::default()
             },
         )?;

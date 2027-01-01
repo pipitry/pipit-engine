@@ -62,10 +62,28 @@ impl Default for UniformLimits {
         }
     }
 }
+/// Hard limits on physical copy buffers, including row padding.
+#[derive(Clone, Copy, Debug)]
+pub struct StagingLimits {
+    /// Per flight (two flights): the aligned baseline plus transient uploads,
+    /// including uniforms. This must cover the configured baseline.
+    pub upload_bytes: u64,
+    /// Device-wide across all recorded, in-flight and retained downloads.
+    pub readback_bytes: u64,
+}
+impl Default for StagingLimits {
+    fn default() -> Self {
+        Self {
+            upload_bytes: 128 << 20,
+            readback_bytes: 128 << 20,
+        }
+    }
+}
 #[derive(Default, Clone, Copy, Debug)]
 pub struct DeviceConfig {
     pub shader_policy: ShaderPolicy,
     pub transfer: TransferLimits,
+    pub staging: StagingLimits,
     pub uniform: UniformLimits,
     pub adapter: AdapterPolicy,
 }
@@ -81,6 +99,8 @@ impl DeviceConfig {
         } = self.uniform;
         if baseline == 0
             || baseline > max_bytes
+            || self.staging.upload_bytes < u64::from(baseline).next_multiple_of(8)
+            || self.staging.readback_bytes < 8
             || max_bytes > 1 << 30
             || !(4..=1 << 30).contains(&page_bytes)
             || !page_bytes.is_multiple_of(4)

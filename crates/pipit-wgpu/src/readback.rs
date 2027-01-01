@@ -1,10 +1,12 @@
 use super::*;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 
-pub(crate) type Shared = Rc<RefCell<State>>;
+// Both the public handle and the owning flight retain the allocation. Early
+// cancellation cannot reclaim the physical budget while a copy is in flight.
+pub(crate) type Shared = Rc<RefCell<Download>>;
 pub(crate) enum State {
     Reserved,
     Recorded,
@@ -15,7 +17,8 @@ pub(crate) enum State {
     Cancelled,
 }
 pub(crate) struct Download {
-    pub state: Shared,
+    pub state: State,
+    usage: Rc<Cell<u64>>,
     pub bytes: u32,
     buffer: Option<w::Buffer>,
     row: u32,
@@ -24,12 +27,13 @@ pub(crate) struct Download {
     skip: u32,
 }
 impl Download {
-    pub fn new(bytes: u32) -> Result<Self, Error> {
+    pub fn new(bytes: u32, usage: Rc<Cell<u64>>) -> Result<Self, Error> {
         if !(1..=1 << 30).contains(&bytes) {
             return Err(Error::InvalidLimits);
         }
         Ok(Self {
-            state: Rc::new(RefCell::new(State::Reserved)),
+            state: State::Reserved,
+            usage,
             bytes,
             buffer: None,
             row: 0,
@@ -39,42 +43,59 @@ impl Download {
         })
     }
     pub fn cancel(&mut self) {
-        *self.state.borrow_mut() = State::Cancelled;
-        if let Some(buffer) = &self.buffer {
+        if matches!(self.state, State::Mapping(_) | State::Ready)
+            && let Some(buffer) = &self.buffer
+        {
             buffer.unmap();
+        }
+        self.state = State::Cancelled;
+    }
+    fn discard(&mut self) {
+        if let Some(buffer) = self.buffer.take() {
+            self.usage.set(self.usage.get() - buffer.size());
         }
     }
     fn record(
         &mut self,
         gpu: &Native,
+        limit: u64,
         bytes: u32,
-        row: u32,
-        pitch: u32,
-        rows: u32,
+        (row, pitch, rows): (u32, u32, u32),
         skip: u32,
     ) -> Result<w::Buffer, Error> {
-        if bytes != self.bytes || !matches!(*self.state.borrow(), State::Reserved) {
+        if bytes != self.bytes || !matches!(self.state, State::Reserved) {
             return Err(Error::Graphics("wrong or busy readback slot"));
         }
-        let size = (u64::from(pitch) * u64::from(rows)).next_multiple_of(8);
+        let size = u64::from(pitch)
+            .checked_mul(u64::from(rows))
+            .and_then(|n| n.checked_next_multiple_of(8))
+            .filter(|&n| usize::try_from(n).is_ok())
+            .ok_or(Error::InvalidLimits)?;
+        let total = self
+            .usage
+            .get()
+            .checked_add(size)
+            .filter(|&n| n <= limit)
+            .ok_or(Error::Graphics("physical readback capacity exceeded"))?;
         let buffer = gpu.buffer(
             size,
             w::BufferUsages::COPY_DST | w::BufferUsages::MAP_READ,
             false,
         )?;
+        self.usage.set(total);
         self.buffer = Some(buffer.clone());
         self.row = row;
         self.pitch = pitch;
         self.rows = rows;
         self.skip = skip;
-        *self.state.borrow_mut() = State::Recorded;
+        self.state = State::Recorded;
         Ok(buffer)
     }
     fn map(&mut self, done: u64, dst: &mut [u8]) -> Result<(bool, bool), Error> {
         if dst.len() != self.bytes as usize {
             return Err(Error::Graphics("wrong download length"));
         }
-        let mut state = self.state.borrow_mut();
+        let state = &mut self.state;
         let mut requested = false;
         let buffer = self
             .buffer
@@ -118,22 +139,30 @@ impl Download {
                 Ok((true, requested))
             }
             State::Mapping(_) => Ok((false, requested)),
+            State::Failed => Err(driver("map readback", "asynchronous mapping failed")),
             _ => Err(Error::Graphics("readback is not submitted or has failed")),
         }
     }
 }
+impl Drop for Download {
+    fn drop(&mut self) {
+        self.discard();
+    }
+}
 pub(crate) fn submitted(slot: &Shared, serial: u64) -> Result<(), Error> {
-    let mut state = slot.borrow_mut();
-    if !matches!(*state, State::Recorded) {
+    let mut slot = slot.borrow_mut();
+    if !matches!(slot.state, State::Recorded) {
         return Err(Error::Graphics("readback state changed"));
     }
-    *state = State::Submitted(serial);
+    slot.state = State::Submitted(serial);
     Ok(())
 }
 pub(crate) fn abort(slot: &Shared, uncertain: bool) {
-    *slot.borrow_mut() = if uncertain {
+    let mut slot = slot.borrow_mut();
+    slot.state = if uncertain {
         State::Failed
     } else {
+        slot.discard();
         State::Reserved
     };
 }
@@ -144,24 +173,17 @@ impl GraphicsDevice {
         dst: &mut [u8],
         wait: bool,
     ) -> Result<bool, Error> {
-        let done = self.completed(false)?;
-        let (ready, requested) = self.resources.downloads.get_mut(id.key())?.map(done, dst)?;
-        self.stats.download_maps += u64::from(requested);
-        if ready || !wait {
-            return Ok(ready);
+        let slot = self.resources.downloads.get(id.key())?.clone();
+        for blocking in [false, true] {
+            let done = self.completed(blocking)?;
+            let (ready, requested) = slot.borrow_mut().map(done, dst)?;
+            self.stats.download_maps += u64::from(requested);
+            if ready || !wait {
+                return Ok(ready);
+            }
         }
         let done = self.completed(true)?;
-        let (ready, requested) = self.resources.downloads.get_mut(id.key())?.map(done, dst)?;
-        self.stats.download_maps += u64::from(requested);
-        if ready {
-            return Ok(true);
-        }
-        self.gpu.poll(w::PollType::wait_indefinitely())?;
-        self.resources
-            .downloads
-            .get_mut(id.key())?
-            .map(done, dst)
-            .map(|r| r.0)
+        slot.borrow_mut().map(done, dst).map(|r| r.0)
     }
     pub(crate) fn read_sync(
         &mut self,
@@ -171,6 +193,9 @@ impl GraphicsDevice {
     ) -> Result<(), Error> {
         if dst.len() != bytes as usize {
             return Err(Error::Graphics("wrong synchronous read length"));
+        }
+        if bytes > self.config.transfer.max_bytes {
+            return Err(Error::Graphics("synchronous transfer capacity exceeded"));
         }
         let slot = self.reserve_readback(bytes)?;
         let result = self
@@ -191,11 +216,19 @@ impl Frame<'_, '_> {
         let src = buf.raw.clone();
         let skip = range.offset % 4;
         let offset = range.offset - skip;
-        let bytes = (skip + range.bytes).next_multiple_of(4);
-        self.charge(range.bytes, false)?;
-        let slot = self.dev.resources.downloads.get_mut(dst.key())?;
-        let buffer = slot.record(&self.dev.gpu, range.bytes, bytes, bytes, 1, skip)?;
-        self.readbacks.push(slot.state.clone());
+        let bytes = skip
+            .checked_add(range.bytes)
+            .and_then(|n| n.checked_next_multiple_of(4))
+            .ok_or(Error::InvalidLimits)?;
+        let slot = self.dev.resources.downloads.get(dst.key())?;
+        let buffer = slot.borrow_mut().record(
+            &self.dev.gpu,
+            self.dev.config.staging.readback_bytes,
+            range.bytes,
+            (bytes, bytes, 1),
+            skip,
+        )?;
+        self.readbacks.push(slot.clone());
         self.ops.push(Op::Copy(Copy::ReadBuffer {
             src,
             offset: offset.into(),
@@ -213,12 +246,17 @@ impl Frame<'_, '_> {
         let image = self.dev.resources.images.get(id.key())?;
         image.contents.value()?;
         let bytes = backend::region_bytes(image.desc, rect)?;
-        let (row, pitch, rows) = transfer::rows(image.desc.format, rect);
+        let layout @ (_, pitch, rows) = transfer::rows(image.desc.format, rect)?;
         let src = image.handle.texture.clone();
-        self.charge(bytes, false)?;
-        let slot = self.dev.resources.downloads.get_mut(dst.key())?;
-        let buffer = slot.record(&self.dev.gpu, bytes, row, pitch, rows, 0)?;
-        self.readbacks.push(slot.state.clone());
+        let slot = self.dev.resources.downloads.get(dst.key())?;
+        let buffer = slot.borrow_mut().record(
+            &self.dev.gpu,
+            self.dev.config.staging.readback_bytes,
+            bytes,
+            layout,
+            0,
+        )?;
+        self.readbacks.push(slot.clone());
         self.ops.push(Op::Copy(Copy::ReadTexture {
             src,
             rect,

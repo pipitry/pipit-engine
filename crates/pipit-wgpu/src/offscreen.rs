@@ -1,5 +1,59 @@
 use super::*;
 use std::collections::VecDeque;
+
+#[test]
+fn failed_map_consumes_only_its_fifo_entry() -> support::Result {
+    let abi = support::layout(
+        Stage::Compute,
+        [8, 1, 1],
+        &[(Kind::ReadBuffer, 0, 16), (Kind::WriteBuffer, 0, 16)],
+    );
+    let code = support::fixture!("copy", "copyValues", &abi);
+    let kernel = Kernel::parse(&code, "copyValues", &abi)?;
+    let mut config = DeviceConfig {
+        transfer: TransferLimits {
+            baseline: 64,
+            max_bytes: 64,
+        },
+        ..Default::default()
+    };
+    assert!(matches!(
+        Offscreen::with_config(&kernel, 2, 8, config),
+        Err(Error::InvalidLimits)
+    ));
+    config.transfer = TransferLimits {
+        baseline: 512,
+        max_bytes: 512,
+    };
+    config.staging.readback_bytes = 256;
+    let mut fifo = Offscreen::with_config(&kernel, 2, 8, config)?;
+    let _ = fifo.submit(&[[1.; 4]; 8])?;
+    let _ = fifo.submit(&[[2.; 4]; 8])?;
+    fifo.device.completed(true)?;
+    let slot = fifo.queue[0].slot;
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Err(w::BufferAsyncError))?;
+    fifo.device
+        .resources
+        .downloads
+        .get(slot.key())?
+        .borrow_mut()
+        .state = readback::State::Mapping(rx);
+    assert!(matches!(
+        fifo.try_read(),
+        Err(Error::Driver {
+            operation: "map readback",
+            ..
+        })
+    ));
+    assert_eq!(fifo.stats().outstanding, 1);
+    let _ = fifo.submit(&[[3.; 4]; 8])?;
+    assert_eq!(fifo.wait_read()?, Some(vec![[2.; 4]; 8]));
+    assert_eq!(fifo.wait_read()?, Some(vec![[3.; 4]; 8]));
+    assert_eq!(fifo.device.resources.readback_usage.get(), 0);
+    Ok(())
+}
+
 pub type Element = [f32; 4];
 /// A two-storage-buffer float4 kernel for the bounded FIFO executor.
 pub struct Kernel<'a>(ComputeKernel<'a>);
@@ -56,7 +110,7 @@ impl Offscreen {
         kernel: &Kernel<'_>,
         frames: usize,
         capacity: usize,
-        mut config: DeviceConfig,
+        config: DeviceConfig,
     ) -> Result<Self, Error> {
         let threads = kernel.0.layout().workgroup()[0] as usize;
         if !(1..=8).contains(&frames)
@@ -66,10 +120,17 @@ impl Offscreen {
         {
             return Err(Error::InvalidLimits);
         }
-        config.transfer.max_bytes = config
-            .transfer
-            .max_bytes
-            .max((capacity as u32 * 32).next_multiple_of(512));
+        let bytes = (capacity as u32)
+            .checked_mul(16)
+            .ok_or(Error::InvalidLimits)?;
+        let downloads = u64::from(bytes)
+            .checked_mul(frames as u64)
+            .ok_or(Error::InvalidLimits)?;
+        if bytes > config.transfer.max_bytes || downloads > config.staging.readback_bytes {
+            return Err(Error::InvalidLimits);
+        }
+        config.validate()?;
+        upload::Plan::new(config).reserve(bytes.into())?;
         let mut device = GraphicsDevice::new(config)?;
         let pipeline = device.compute_pipeline(&kernel.0, &[])?;
         let format = device.compute_format(pipeline)?;
@@ -108,6 +169,7 @@ impl Offscreen {
         }
         let bytes = self.capacity as u32 * 16;
         let device = &mut self.device;
+        device.gpu.check()?;
         if device.stats().recovery_required {
             return Err(Error::RecoveryRequired);
         }
@@ -194,21 +256,39 @@ impl Offscreen {
             return Ok(None);
         };
         let mut data = vec![0; front.elements * 16];
-        let ready = if wait {
-            self.device.map_readback_wait(front.slot, &mut data)?;
-            true
-        } else {
-            self.device.map_readback(front.slot, &mut data)?
-        };
-        if !ready {
-            return Ok(None);
+        let mapped = self.device.map(front.slot, &mut data, wait);
+        match &mapped {
+            Ok(false) => {
+                return if wait {
+                    Err(Error::Graphics("mapping did not complete"))
+                } else {
+                    Ok(None)
+                };
+            }
+            Err(_)
+                if !matches!(
+                    self.device
+                        .resources
+                        .downloads
+                        .get(front.slot.key())?
+                        .borrow()
+                        .state,
+                    readback::State::Failed
+                ) =>
+            {
+                return mapped.map(|_| None);
+            }
+            _ => {}
         }
+        // A failed map callback is terminal for this result, not the FIFO.
+        // Mapping only starts after completion, so the set is safe to reuse.
         self.device.release_readback(front.slot)?;
         let p = self
             .queue
             .pop_front()
             .ok_or(Error::Graphics("missing FIFO slot"))?;
         self.pool.recycle(p.set);
+        mapped?;
         let result = data
             .as_chunks::<16>()
             .0

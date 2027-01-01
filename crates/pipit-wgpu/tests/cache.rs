@@ -61,7 +61,8 @@ fn bounded_caches_and_flight_reuse() -> Result {
         d.frame(|f| {
             f.write_buffer(big, 0, &[2; 2048])?;
             f.download_buffer(big.range(), cancelled)?;
-            f.write_buffer(big, 0, &[3; 2048])
+            f.write_buffer(big, 0, &[3; 2048])?;
+            f.write_buffer(big, 0, &[4; 2048])
         })
         .is_err()
     );

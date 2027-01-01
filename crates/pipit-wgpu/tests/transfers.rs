@@ -201,6 +201,50 @@ fn compressed(
     Ok(())
 }
 #[test]
+fn reserved_capture_exceeds_logical_budget_but_sync_read_cannot() -> Result {
+    let mut d = GraphicsDevice::new(DeviceConfig {
+        transfer: TransferLimits {
+            baseline: 512,
+            max_bytes: 512,
+        },
+        ..Default::default()
+    })?;
+    let image = d.gpu_texture(TextureDesc {
+        size: [32, 16],
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsage::Color,
+        samples: SampleCount::One,
+    })?;
+    let slot = d.reserve_readback(2048)?;
+    let buffer = d.gpu_buffer(BufferKind::Storage, 512)?;
+    let other = d.reserve_readback(512)?;
+    let _ = d.frame(|f| {
+        f.write_buffer(buffer, 0, &[7; 512])?;
+        f.download_buffer(buffer.range(), other)?;
+        f.attachment_pass(RenderTargets::new(image, LoadOp::Clear([1., 0., 0., 1.])))?;
+        f.download_region(image, Rect::full([32, 16]), slot)
+    })?;
+    let mut pixels = [0; 2048];
+    d.map_readback_wait(slot, &mut pixels)?;
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [255, 0, 0, 255])
+    );
+    let mut result = [0; 512];
+    d.map_readback_wait(other, &mut result)?;
+    assert_eq!(result, [7; 512]);
+    d.release_readback(slot)?;
+    d.release_readback(other)?;
+    assert!(d.read_texture(image, &mut pixels).is_err());
+    assert!(d.frame(|f| f.write_texture(image, &[1; 2048])).is_err());
+    assert_eq!(d.stats().downloads, 2);
+    Ok(())
+}
+
+#[test]
 fn readback_states_cancellation_and_rejections() -> Result {
     for policy in [ShaderPolicy::ForceWgsl, ShaderPolicy::ForceSpirV] {
         let mut d = GraphicsDevice::new(config(policy))?;

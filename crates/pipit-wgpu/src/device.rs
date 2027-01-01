@@ -19,7 +19,8 @@ pub(crate) struct Resources {
     pub samplers: Table<w::Sampler>,
     pub custom: Table<Rc<Graphics>>,
     pub compute: Table<Rc<Compute>>,
-    pub downloads: Table<Download>,
+    pub downloads: Table<readback::Shared>,
+    pub readback_usage: Rc<std::cell::Cell<u64>>,
 }
 impl Resources {
     pub fn buffer(&self, range: BufferRange) -> Result<&Buffer, Error> {
@@ -98,7 +99,9 @@ impl GraphicsDevice {
         Self::from_native(config, Native::open(config.adapter)?)
     }
     pub(crate) fn from_native(config: DeviceConfig, gpu: Native) -> Result<Self, Error> {
-        if config.uniform.page_bytes as u64 > gpu.limits.max_buffer_size {
+        if config.uniform.page_bytes as u64 > gpu.limits.max_buffer_size
+            || u64::from(config.transfer.baseline).next_multiple_of(8) > gpu.limits.max_buffer_size
+        {
             return Err(Error::InvalidLimits);
         }
         Ok(Self {
@@ -310,12 +313,22 @@ impl GpuDevice for GraphicsDevice {
         self.read_sync(range.bytes, dst, |f, s| f.download_buffer(range, s))
     }
     fn reserve_readback(&mut self, bytes: u32) -> Result<ReadbackId, Error> {
+        if u64::from(bytes).next_multiple_of(8) > self.config.staging.readback_bytes {
+            return Err(Error::InvalidLimits);
+        }
         self.resources
             .downloads
-            .insert_readback(Download::new(bytes)?)
+            .insert_readback(Rc::new(std::cell::RefCell::new(Download::new(
+                bytes,
+                self.resources.readback_usage.clone(),
+            )?)))
     }
     fn release_readback(&mut self, id: ReadbackId) -> Result<(), Error> {
-        self.resources.downloads.get_mut(id.key())?.cancel();
+        self.resources
+            .downloads
+            .get(id.key())?
+            .borrow_mut()
+            .cancel();
         self.resources.downloads.release(id.key())
     }
     fn map_readback(&mut self, id: ReadbackId, dst: &mut [u8]) -> Result<bool, Error> {
