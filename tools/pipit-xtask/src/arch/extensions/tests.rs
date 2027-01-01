@@ -59,7 +59,7 @@ fn link(g: &mut Graph, from: &str, to: &str, kind: Option<&str>, declare: Option
         target: Some("cfg(windows)".into()),
         path: g[to].manifest_path.parent().map(Path::to_owned),
         optional: kind != Some("dev"),
-        req: "^0.1".into(),
+        req: format!("^{}", g[to].version),
         ..Default::default()
     };
     let p = g.get_mut(from).unwrap();
@@ -93,6 +93,17 @@ fn projection_rejects_dormant_capabilities_and_incoming_compiler_edges() {
     }
     link(&mut g, "pipit-core", compiler, None, None);
     assert!(order(&g, &Members::new()).is_err());
+}
+
+#[test]
+fn link_tracks_the_target_package_version() {
+    for version in ["0.1.0", "0.2.0", "0.2.1", "1.0.0"] {
+        let (mut g, files) = fixture();
+        g.get_mut("pipit-helper").unwrap().version = version.into();
+        link(&mut g, "pipit-alpha", "pipit-helper", None, None);
+        check(&g, &files).unwrap();
+        assert_eq!(g["pipit-alpha"].dependencies[0].req, format!("^{version}"));
+    }
 }
 
 #[test]

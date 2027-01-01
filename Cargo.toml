@@ -29,13 +29,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.1.0"
 
 [workspace.dependencies]
 raw-window-handle = { version = "0.6.2", default-features = false }
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulkan", "metal", "dx12", "wgsl", "naga-ir"] }
 pollster = { version = "1.0.3", default-features = false }
-pipit-wgpu = { path = "crates/pipit-wgpu", version = "0.2.0", default-features = false }
+pipit-wgpu = { path = "crates/pipit-wgpu", version = "0.1.0", default-features = false }
 naga = { version = "=31.0.1", default-features = false }
 cc = { version = "1", default-features = false }
 regex = "1"
@@ -64,27 +64,27 @@ blake3 = "1.8.7"
 sha2 = "0.10"
 rusqlite = "0.40.1"
 
-pipit-2d = { version = "0.2.0", path = "crates/pipit-2d", default-features = false }
-pipit-core = { version = "0.2.0", path = "crates/pipit-core", default-features = false }
-pipit-ecs = { version = "0.2.0", path = "crates/pipit-ecs", default-features = false }
-pipit-flow = { version = "0.2.0", path = "crates/pipit-flow", default-features = false }
-pipit-full = { version = "0.2.0", path = "crates/pipit-full", default-features = false }
-pipit-headless = { version = "0.2.0", path = "crates/pipit-headless", default-features = false }
-pipit-playback = { version = "0.2.0", path = "crates/pipit-playback", default-features = false }
-pipit-pshd = { version = "0.2.0", path = "crates/pipit-pshd", default-features = false }
-pipit-gpu = { version = "0.2.0", path = "crates/pipit-gpu", default-features = false }
-pipit-sdl = { version = "0.2.0", path = "crates/pipit-sdl", default-features = false }
-pipit-window = { version = "0.2.0", path = "crates/pipit-window", default-features = false }
-pipit-addressables = { version = "0.2.0", path = "extensions/pipit-addressables", default-features = false }
-pipit-audio = { version = "0.2.0", path = "extensions/pipit-audio", default-features = false }
-pipit-mod = { version = "0.2.0", path = "extensions/pipit-mod", default-features = false }
-pipit-particles = { version = "0.2.0", path = "extensions/pipit-particles", default-features = false }
-pipit-physics = { version = "0.2.0", path = "extensions/pipit-physics", default-features = false }
-pipit-quickjs = { version = "0.2.0", path = "extensions/pipit-quickjs", default-features = false }
-pipit-save = { version = "0.2.0", path = "extensions/pipit-save", default-features = false }
-pipit-ui = { version = "0.2.0", path = "extensions/pipit-ui", default-features = false }
-pipit-css = { version = "0.2.0", path = "extensions/pipit-ui/crates/css", default-features = false }
-pipit-ui-macros = { version = "0.2.0", path = "extensions/pipit-ui/crates/macros", default-features = false }
+pipit-2d = { version = "0.1.0", path = "crates/pipit-2d", default-features = false }
+pipit-core = { version = "0.1.0", path = "crates/pipit-core", default-features = false }
+pipit-ecs = { version = "0.1.0", path = "crates/pipit-ecs", default-features = false }
+pipit-flow = { version = "0.1.0", path = "crates/pipit-flow", default-features = false }
+pipit-full = { version = "0.1.0", path = "crates/pipit-full", default-features = false }
+pipit-headless = { version = "0.1.0", path = "crates/pipit-headless", default-features = false }
+pipit-playback = { version = "0.1.0", path = "crates/pipit-playback", default-features = false }
+pipit-pshd = { version = "0.1.0", path = "crates/pipit-pshd", default-features = false }
+pipit-gpu = { version = "0.1.0", path = "crates/pipit-gpu", default-features = false }
+pipit-sdl = { version = "0.1.0", path = "crates/pipit-sdl", default-features = false }
+pipit-window = { version = "0.1.0", path = "crates/pipit-window", default-features = false }
+pipit-addressables = { version = "0.1.0", path = "extensions/pipit-addressables", default-features = false }
+pipit-audio = { version = "0.1.0", path = "extensions/pipit-audio", default-features = false }
+pipit-mod = { version = "0.1.0", path = "extensions/pipit-mod", default-features = false }
+pipit-particles = { version = "0.1.0", path = "extensions/pipit-particles", default-features = false }
+pipit-physics = { version = "0.1.0", path = "extensions/pipit-physics", default-features = false }
+pipit-quickjs = { version = "0.1.0", path = "extensions/pipit-quickjs", default-features = false }
+pipit-save = { version = "0.1.0", path = "extensions/pipit-save", default-features = false }
+pipit-ui = { version = "0.1.0", path = "extensions/pipit-ui", default-features = false }
+pipit-css = { version = "0.1.0", path = "extensions/pipit-ui/crates/css", default-features = false }
+pipit-ui-macros = { version = "0.1.0", path = "extensions/pipit-ui/crates/macros", default-features = false }
 
 [workspace.lints.rust]
 warnings = { level = "deny", priority = -1 }
