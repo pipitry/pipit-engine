@@ -4,6 +4,9 @@ use toml::Value;
 
 pub fn retired(name: &str) -> bool {
     re!(include_str!("retired.regex").trim()).is_match(name)
+        || re!(r"^(naga|spirv)($|[-_])").is_match(name)
+        || shader::restricted(name)
+        || graphics::restricted(name)
 }
 fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
     let doc: Value = toml::from_str(files.get(path).with_context(|| format!("missing {path}"))?)
@@ -30,15 +33,31 @@ fn lock(files: &Files, path: &str, denied: fn(&str) -> bool) -> Result<()> {
                 .is_some_and(|v| semver::Version::parse(v).is_ok()),
             "{path}: invalid package version for {name}"
         );
-        ensure!(!denied(name), "{path}: retired package {name}");
+        if name == "pipit-gpu" {
+            ensure!(
+                entry.get("source").is_none()
+                    && entry
+                        .get("dependencies")
+                        .and_then(Value::as_array)
+                        .is_some_and(
+                            |deps| deps.len() == 1 && deps[0].as_str() == Some("pipit-pshd")
+                        ),
+                "{path}: invalid graphics contract lock edges"
+            );
+        }
+        ensure!(
+            !denied(name) || shader::restricted(name) || graphics::restricted(name),
+            "{path}: retired package {name}"
+        );
     }
-    Ok(())
+    graphics::lock(entries)
 }
 pub fn obsolete(owner: &str, flag: &str) -> bool {
     matches!(
         flag,
         "bevy-compat" | "window-host" | "separate-attachments" | "render"
-    ) || flag == "gpu" && owner != "pipit-sdl"
+    ) || flag == "gpu" && !matches!(owner,"pipit-sdl"|"pipit-2d"|"pipit-ui"|"pipit-particles"|"pipit-engine"|"pipit-full")
+        || matches!(flag,"wgpu"|"wgpu-native") && !matches!(owner,"pipit-engine"|"pipit-full")
         // The scripting VM is unrelated to the retired rendering backend.
         || flag == "runtime" && owner != "pipit-quickjs"
 }
@@ -52,7 +71,10 @@ pub fn check_with(files: &Files, extensions: bool, denied: fn(&str) -> bool) -> 
         required.extend(arch::publish::EXTENSIONS);
     }
     for (path, s) in files {
-        ensure!(!path.ends_with(".wgsl"), "obsolete shader {path}");
+        ensure!(
+            !path.to_ascii_lowercase().ends_with(".wgsl") || graphics::wgsl(path),
+            "obsolete shader {path}"
+        );
         if !path.ends_with("Cargo.toml") {
             continue;
         }
@@ -96,6 +118,25 @@ pub fn check_with(files: &Files, extensions: bool, denied: fn(&str) -> bool) -> 
 mod tests {
     use super::*;
     #[test]
+    fn contract_lock_cannot_hide_a_driver() {
+        let check = |deps: &str| {
+            let data = format!(
+                "version=4\n[[package]]\nname='pipit-gpu'\nversion='{version}'\ndependencies=[{deps}]\n[[package]]\nname='pipit-pshd'\nversion='{version}'",
+                version = graphics::WORKSPACE
+            );
+            lock(
+                &Files::from([("Cargo.lock".into(), data)]),
+                "Cargo.lock",
+                retired,
+            )
+        };
+        check("'pipit-pshd'").unwrap();
+        for deps in ["", "'pipit-sdl'", "'pipit-pshd','driver'"] {
+            assert!(check(deps).is_err());
+        }
+    }
+
+    #[test]
     fn lock_mutations() {
         for near in [
             "ashtray",
@@ -132,6 +173,8 @@ mod tests {
                 "parley",
                 "wayland-client",
                 "naga_oil",
+                "raw-window-handle",
+                "raw_window_handle",
                 "symphonia-core",
                 "ash",
                 "vello",
@@ -176,7 +219,10 @@ mod tests {
             let path = "Cargo.lock";
             files.insert(
                 path.into(),
-                "version=4\n[[package]]\nname='pipit-engine'\nversion='0.1.0'".into(),
+                format!(
+                    "version=4\n[[package]]\nname='pipit-engine'\nversion='{}'",
+                    graphics::WORKSPACE
+                ),
             );
         }
         for name in ["pipit-engine", "pipit-window", "pipit-2d"] {
@@ -195,7 +241,7 @@ mod tests {
             "separate-attachments",
         ] {
             let mut f = files.clone();
-            f.get_mut("pipit-engine/Cargo.toml")
+            f.get_mut("pipit-window/Cargo.toml")
                 .unwrap()
                 .push_str(&format!("[features]\n{flag}=[]"));
             assert!(check(&f, false).is_err());
@@ -216,7 +262,10 @@ mod tests {
     fn release_state_must_be_ready() {
         let mut files = Files::from([(
             "Cargo.lock".into(),
-            "version=4\n[[package]]\nname='pipit-engine'\nversion='0.1.0'".into(),
+            format!(
+                "version=4\n[[package]]\nname='pipit-engine'\nversion='{}'",
+                graphics::WORKSPACE
+            ),
         )]);
         for name in ["pipit-engine", "pipit-window", "pipit-2d"] {
             files.insert(

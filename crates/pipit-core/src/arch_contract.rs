@@ -30,6 +30,9 @@ pub struct Node {
 pub enum Fault {
     InvalidIndex,
     CoreBoundary(usize, usize),
+    GraphicsBoundary(usize, usize),
+    OfflineBoundary(usize),
+    HandleBoundary(usize),
     HostBoundary(usize, usize),
     FacadeBoundary(usize, usize),
     Pending(usize, usize),
@@ -106,6 +109,135 @@ pub fn validate<const N: usize>(nodes: &[Node]) -> Result<[usize; N], Fault> {
     Ok(order)
 }
 
+/// A separate projection: backend membership is orthogonal to package kind.
+/// Only workspace edges enter this graph. The auditor also checks external
+/// dependencies, manifest tables, lock entries and resolved feature sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsRole {
+    Contract,
+    Shader,
+    Sdl,
+    Alternate,
+    Consumer,
+    Other,
+}
+
+/// Projection of a direct raw-window-handle edge. The auditor separately
+/// checks dependency identity, gate contents and the resolved feature sets.
+pub fn handles(
+    i: usize,
+    role: GraphicsRole,
+    optional: bool,
+    window_only: bool,
+) -> Result<(), Fault> {
+    match role {
+        GraphicsRole::Sdl if optional && window_only => Ok(()),
+        GraphicsRole::Alternate if !optional && !window_only => Ok(()),
+        _ => Err(Fault::HandleBoundary(i)),
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn proof_handle_owners_and_gates() {
+    use GraphicsRole::*;
+    let optional = kani::any();
+    let gated = kani::any();
+    let role = match kani::any::<u8>() {
+        0 => Contract,
+        1 => Shader,
+        2 => Sdl,
+        3 => Alternate,
+        4 => Consumer,
+        _ => Other,
+    };
+    let accepted = handles(0, role, optional, gated).is_ok();
+    kani::cover!(accepted && role == Sdl);
+    kani::cover!(accepted && role == Alternate);
+    kani::cover!(role == Consumer && !accepted);
+    assert!(
+        accepted
+            == ((role == Sdl && optional && gated) || (role == Alternate && !optional && !gated))
+    );
+}
+
+/// Compute the transitive closure by admitting one intermediate at a time.
+pub fn graphics(nodes: &[Node], roles: &[GraphicsRole]) -> Result<(), Fault> {
+    use GraphicsRole::*;
+    let n = nodes.len();
+    if roles.len() != n || n > 64 {
+        return Err(Fault::InvalidIndex);
+    }
+    let mut closure = [0u64; 64];
+    for (i, node) in nodes.iter().enumerate() {
+        if n < 64 && node.dependencies >> n != 0 {
+            return Err(Fault::InvalidIndex);
+        }
+        closure[i] = node.dependencies;
+    }
+    for via in 0..n {
+        let next = closure[via];
+        for row in &mut closure[..n] {
+            if *row & (1 << via) != 0 {
+                *row |= next;
+            }
+        }
+    }
+    for (i, &source) in roles.iter().enumerate() {
+        for (j, &target) in roles.iter().enumerate() {
+            if closure[i] & (1 << j) != 0
+                && match source {
+                    Contract => target != Shader,
+                    Sdl | Consumer => target == Alternate,
+                    Alternate => target == Sdl,
+                    _ => false,
+                }
+            {
+                return Err(Fault::GraphicsBoundary(i, j));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Metadata projections, not inferred from the workspace dependency bits:
+/// Naga is external; the two PSHD capabilities are features on a local edge.
+/// No workspace package may consume the compiler as a helper, even indirectly.
+pub fn offline(
+    nodes: &[Node],
+    compiler: Option<usize>,
+    alternate: Option<usize>,
+    naga: u64,
+    encode: u64,
+    portable: u64,
+) -> Result<(), Fault> {
+    let n = nodes.len();
+    if n > 64
+        || compiler.is_some_and(|i| i >= n)
+        || alternate.is_some_and(|i| i >= n)
+        || compiler.is_some() && compiler == alternate
+    {
+        return Err(Fault::InvalidIndex);
+    }
+    let owner = compiler.map_or(0, |i| 1u64 << i);
+    let native = alternate.map_or(0, |i| 1u64 << i);
+    let mismatch = (naga ^ (owner | native)) | (encode ^ owner) | (portable ^ (owner | native));
+    if mismatch != 0 {
+        let i = mismatch.trailing_zeros() as usize;
+        return Err(if i < n {
+            Fault::OfflineBoundary(i)
+        } else {
+            Fault::InvalidIndex
+        });
+    }
+    for (i, node) in nodes.iter().enumerate() {
+        if node.dependencies & owner != 0 {
+            return Err(Fault::OfflineBoundary(i));
+        }
+    }
+    Ok(())
+}
+
 // Independent reachability oracle: each round adds one hop. Any reachable
 // pair has a simple path of length < N (a shortest cycle has length <= N).
 #[cfg(kani)]
@@ -146,6 +278,93 @@ fn reaches(nodes: &[Node; SIZE], from: usize, to: usize) -> bool {
         }
     }
     seen & (1 << to) != 0
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_offline_capabilities_do_not_reach_runtime() {
+    let nodes = symbolic();
+    let mask = || u64::from(kani::any::<u8>() & 7);
+    let (naga, encode, portable) = (mask(), mask(), mask());
+    let compiler = kani::any::<bool>().then_some(2);
+    let alternate = kani::any::<bool>().then_some(1);
+    let accepted = offline(&nodes, compiler, alternate, naga, encode, portable).is_ok();
+    kani::cover!(accepted && naga == 4 && nodes[2].dependencies == 1);
+    kani::cover!(!accepted && naga == 5 && encode == 4 && portable == 4);
+    kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
+    if accepted {
+        for root in 0..SIZE {
+            for destination in 0..SIZE {
+                if (naga | encode | portable) & (1 << destination) != 0 {
+                    assert!(Some(destination) == compiler || Some(destination) == alternate);
+                    if Some(destination) == compiler {
+                        assert!(!reaches(&nodes, root, destination));
+                    }
+                }
+            }
+        }
+        assert!(naga == portable);
+        assert!((encode != 0) == compiler.is_some());
+        assert!((naga & !encode != 0) == alternate.is_some());
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_gpu_contract_never_reaches_driver() {
+    use GraphicsRole::*;
+    let nodes = symbolic();
+    let roles = [
+        Contract,
+        if kani::any() { Shader } else { Other },
+        if kani::any() { Sdl } else { Alternate },
+    ];
+    let accepted = graphics(&nodes, &roles).is_ok();
+    kani::cover!(accepted && reaches(&nodes, 0, 1));
+    kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
+    if accepted {
+        for (i, &role) in roles.iter().enumerate() {
+            assert!(!reaches(&nodes, 0, i) || role == Shader);
+        }
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_submitters_never_reach_alternate_backend() {
+    use GraphicsRole::*;
+    let nodes = symbolic();
+    let roles = [Consumer, if kani::any() { Sdl } else { Other }, Alternate];
+    let accepted = graphics(&nodes, &roles).is_ok();
+    kani::cover!(accepted && roles[1] == Sdl && reaches(&nodes, 0, 1));
+    kani::cover!(!accepted && nodes[0].dependencies == 2 && nodes[1].dependencies == 4);
+    if accepted {
+        assert!(!reaches(&nodes, 0, 2));
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn proof_graphics_backends_are_independent() {
+    use GraphicsRole::*;
+    let nodes = symbolic();
+    let roles = [Sdl, if kani::any() { Contract } else { Other }, Alternate];
+    let accepted = graphics(&nodes, &roles).is_ok();
+    kani::cover!(
+        accepted
+            && roles[1] == Contract
+            && nodes[0].dependencies == 2
+            && nodes[2].dependencies == 2
+    );
+    kani::cover!(!accepted && nodes[2].dependencies == 2 && nodes[1].dependencies == 1);
+    if accepted {
+        assert!(!reaches(&nodes, 0, 2));
+        assert!(!reaches(&nodes, 2, 0));
+    }
 }
 
 #[cfg(kani)]

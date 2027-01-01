@@ -20,7 +20,8 @@ pipit-particles = "0.1"
 | Feature | What it enables |
 | --- | --- |
 | `default` | `[]` — asset validation, simulation, color tables and batch generation. |
-| `sdl` | SDL3 GPU renderer via `pipit-sdl/gpu`. |
+| `gpu` | Generic renderer and independent instance and ballistic shader contracts. |
+| `sdl` | Adds the SDL3 compatibility path to `gpu` via `pipit-sdl/gpu`. |
 
 ## Preview an effect while gameplay is paused
 

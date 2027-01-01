@@ -69,10 +69,8 @@ SDL_GPUGraphicsPipeline *pipit_graphics(SDL_GPUDevice *device, SDL_GPUShader *ve
     info.vertex_shader = vertex;
     info.fragment_shader = fragment;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-#ifdef SDL_PLATFORM_ANDROID
-    // Required when SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN is false.
+    // Clip to 0 <= z <= w on every backend, even when depth testing is disabled.
     info.rasterizer_state.enable_depth_clip = true;
-#endif
     info.target_info.color_target_descriptions = &color;
     info.target_info.num_color_targets = 1;
     info.multisample_state.sample_count = samples(state->samples);

@@ -11,62 +11,18 @@ pub(super) fn edge(p: &Package, d: &Dep) -> bool {
         return false;
     };
     let base = listed(BASE, &d.name);
-    if !(base || listed(CORE, gate) || listed(EXT, gate))
-        || d.optional == base
-        || d.kind.is_some()
-        || d.target.is_some()
-        || d.uses_default_features
-        || !d.features.is_empty()
-    {
-        return false;
-    }
-    let alias = d.alias();
-    let dep = format!("dep:{alias}");
-    let bridge = format!("{gate}-sdl");
-    if !base
-        && !p
-            .features
-            .get(gate)
-            .is_some_and(|v| v.as_slice() == std::slice::from_ref(&dep))
-    {
-        return false;
-    }
-    for (from, flags) in &p.features {
-        for flag in flags {
-            if flag == "native" || flag == alias || (flag == &dep && (base || from != gate)) {
-                return false;
-            }
-            if flag == gate
-                && !(from == "full-core" && listed(CORE, gate)
-                    || from == "full-extensions" && listed(EXT, gate)
-                    || from == &bridge && listed(BRIDGES, gate))
-            {
-                return false;
-            }
-            if let Some((name, feature)) = flag.split_once('/')
-                && name.trim_end_matches('?') == alias
-            {
-                let native = match gate {
-                    "sdl" => "full",
-                    "2d" | "window" | "ui" | "audio" | "particles" => "sdl",
-                    "full" => "native",
-                    _ => return false,
-                };
-                if !(from == "native" && feature == native && name.ends_with('?') == d.optional
-                    || from == &bridge
-                        && listed(BRIDGES, gate)
-                        && name == alias
-                        && feature == "sdl")
-                {
-                    return false;
-                }
-            }
-        }
-    }
-    true
+    (base || listed(CORE, gate) || listed(EXT, gate) || listed("gpu wgpu", gate))
+        && d.optional != base
+        && d.rename.is_none()
+        && d.path.is_some()
+        && d.kind.is_none()
+        && d.target.is_none()
+        && !d.uses_default_features
+        && d.features.is_empty()
+        && composition(p).is_ok()
 }
 
-pub(super) fn inventory(p: &Package) -> Result<()> {
+fn composition(p: &Package) -> Result<()> {
     let mut expected = BTreeMap::from([
         ("default".to_owned(), vec![]),
         (
@@ -80,6 +36,7 @@ pub(super) fn inventory(p: &Package) -> Result<()> {
         (
             "native".into(),
             vec![
+                "gpu".into(),
                 "pipit-sdl/full".into(),
                 "pipit-2d/sdl".into(),
                 "pipit-window?/sdl".into(),
@@ -87,9 +44,23 @@ pub(super) fn inventory(p: &Package) -> Result<()> {
             ],
         ),
     ]);
-    let mut deps: BTreeSet<_> = BASE.split_whitespace().map(String::from).collect();
+    for (gate, flags) in [
+        (
+            "gpu",
+            "dep:pipit-gpu pipit-2d/gpu pipit-ui?/gpu pipit-particles?/gpu pipit-full?/gpu",
+        ),
+        ("wgpu", "gpu dep:pipit-wgpu pipit-full?/wgpu"),
+        (
+            "wgpu-native",
+            "wgpu pipit-sdl/window pipit-sdl/audio pipit-window?/sdl pipit-audio?/sdl pipit-full?/wgpu-native",
+        ),
+    ] {
+        expected.insert(
+            gate.into(),
+            flags.split_whitespace().map(String::from).collect(),
+        );
+    }
     for gate in CORE.split_whitespace().chain(EXT.split_whitespace()) {
-        deps.insert(format!("pipit-{gate}"));
         expected.insert(gate.into(), vec![format!("dep:pipit-{gate}")]);
     }
     for gate in BRIDGES.split_whitespace() {
@@ -106,15 +77,74 @@ pub(super) fn inventory(p: &Package) -> Result<()> {
     for flags in expected.values_mut().chain(actual.values_mut()) {
         flags.sort();
     }
+    ensure!(expected == actual, "unexpected facade feature composition");
+    Ok(())
+}
+pub(super) fn inventory(p: &Package) -> Result<()> {
+    composition(p)?;
+    let mut deps: BTreeSet<_> = BASE
+        .split_whitespace()
+        .map(String::from)
+        .chain(
+            [CORE, EXT, "gpu wgpu"]
+                .into_iter()
+                .flat_map(str::split_whitespace)
+                .map(|g| format!("pipit-{g}")),
+        )
+        .collect();
     ensure!(
-        expected == actual
-            && p.dependencies
-                .iter()
-                .all(|d| deps.remove(&d.name) && edge(p, d))
+        p.dependencies
+            .iter()
+            .all(|d| deps.remove(&d.name) && edge(p, d))
             && deps.is_empty(),
         "unexpected facade dependencies or feature composition"
     );
     Ok(())
+}
+
+#[test]
+fn contract_is_an_optional_facade_gate() {
+    let p = &workspace_graph()["pipit-engine"];
+    let d = Dep {
+        name: "pipit-gpu".into(),
+        ..Default::default()
+    };
+    assert!(!edge(p, &d));
+    assert!(p.features.contains_key("gpu"));
+}
+
+#[test]
+fn reject_unowned_graphics_composition() {
+    let graph = workspace_graph();
+    let base = &graph["pipit-engine"];
+    for (gate, leak) in [
+        ("default", "gpu"),
+        ("default", "wgpu"),
+        ("full-core", "wgpu-native"),
+        ("gpu", "pipit-sdl/gpu"),
+        ("gpu", "pipit-ui/gpu"),
+        ("gpu", "pipit-particles/gpu"),
+        ("wgpu", "native"),
+        ("wgpu", "pipit-full/wgpu"),
+        ("wgpu", "pipit-sdl/window"),
+        ("wgpu-native", "pipit-sdl/gpu"),
+        ("wgpu-native", "pipit-sdl/full"),
+        ("wgpu-native", "pipit-full?/native"),
+        ("wgpu-native", "pipit-ui?/sdl"),
+        ("wgpu-native", "pipit-particles?/sdl"),
+        ("native", "wgpu"),
+        ("audio-sdl", "wgpu"),
+        ("ui-sdl", "wgpu"),
+        ("particles-sdl", "wgpu"),
+        ("dormant", "dep:pipit-gpu"),
+        ("dormant", "dep:pipit-wgpu"),
+        ("dormant", "pipit-full?/wgpu"),
+        ("dormant", "pipit-2d/gpu"),
+    ] {
+        let mut p = base.clone();
+        p.features.entry(gate.into()).or_default().push(leak.into());
+        assert!(inventory(&p).is_err(), "{gate} -> {leak}");
+    }
 }
 
 #[test]

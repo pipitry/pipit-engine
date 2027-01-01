@@ -70,12 +70,12 @@ fn finish(
     assert_eq!(r.completed_captures, 0);
     for _ in 0..100_000 {
         s.poll(&mut r, false)?;
-        if r.gpu_completed() {
+        if r.gpu_completed() && !s.captures_pending() {
             break;
         }
         std::thread::yield_now();
     }
-    if !r.gpu_completed() {
+    if !r.gpu_completed() || s.captures_pending() {
         s.poll(&mut r, true)?;
     }
     assert!(r.gpu_completed());

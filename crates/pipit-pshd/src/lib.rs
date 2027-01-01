@@ -4,13 +4,15 @@
 
 mod format;
 mod payload;
+#[cfg(feature = "portable")]
+pub mod portable;
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(any(test, feature = "encode"))]
 pub use format::encode;
-pub use format::{MAGIC, MAX_BYTES, Shader};
+pub use format::{MAGIC, MAGIC_V2, MAX_BYTES, Shader};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
@@ -26,6 +28,7 @@ pub enum Format {
     SpirV = 1,
     Msl = 2,
     Dxil = 3,
+    Wgsl = 4,
 }
 
 /// SPIR-V retains the source entry. Cross-compiled targets have a stable

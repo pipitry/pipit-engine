@@ -78,6 +78,21 @@ fn kernel(
     gpu.compute_pipeline(&ComputeKernel::parse(&code, entry, &abi)?, writes)
 }
 
+fn readback<G: pipit_gpu::GpuDevice>(gpu: &mut G, image: GpuTextureId) -> Result<(), Error> {
+    use pipit_gpu::GpuFrame;
+    let slot = gpu.reserve_readback(128)?;
+    let _ = gpu.frame(|f| f.download_region(image, FULL, slot))?;
+    let mut waited = [0; 128];
+    let mut polled = [0; 128];
+    gpu.map_readback_wait(slot, &mut waited)?;
+    assert!(gpu.map_readback(slot, &mut polled)?);
+    assert_eq!(waited, polled);
+    gpu.read_texture(image, &mut polled)?;
+    assert_eq!(waited, polled);
+    println!("wait, poll and synchronous texture readback agree: 128 bytes");
+    gpu.release_readback(slot)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::path::PathBuf::from(
         std::env::args_os()
@@ -132,6 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let target = gpu.gpu_texture(COLOR)?;
         chain::run(gpu, &dir, &panels, target)?;
         sampling::run(gpu, &dir, &labeled, target)?;
+        readback(gpu, target)?;
         GraphicsDevice::with(&panels, 4096, |other| {
             let local = other.gpu_texture(COLOR)?;
             assert_ne!(local, target);

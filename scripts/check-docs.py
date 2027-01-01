@@ -55,8 +55,8 @@ def main():
         pkg = manifest['package']
         if pkg.get('publish') is not False:
             packages[pkg['name']] = (ROOT / directory / pkg['readme'], manifest.get('features', {}))
-    if len(packages) != 22:
-        raise SystemExit(f'Expected 22 public crates, found {len(packages)}')
+    if len(packages) != 24:
+        raise SystemExit(f'Expected 24 public crates, found {len(packages)}')
 
     for file in ('README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'AGENTS.md'):
         path = ROOT / file

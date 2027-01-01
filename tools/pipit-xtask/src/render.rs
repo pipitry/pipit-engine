@@ -3,19 +3,33 @@ use crate::{guards::Production, source::masked, *};
 pub fn check(files: &Files, roots: &arch::TargetRoots) -> Result<()> {
     let src = Production::new(files, roots).code;
     for (path, s) in &src {
-        per_file(path, s)?;
+        if path == "crates/pipit-full/src/lib.rs" {
+            // Match the original attribute, not the projection with masked literals.
+            let live = source::live_source(&files[path]);
+            let export = "#[cfg(feature = \"wgpu\")]\npub use pipit_wgpu as wgpu;";
+            ensure!(
+                live.matches(export).count() == 1,
+                "missing gated wgpu export"
+            );
+            per_file(path, &masked(&live.replacen(export, "", 1), None))?;
+        } else {
+            per_file(path, s)?;
+        }
     }
     layout(files)
 }
 pub fn per_file(path: &str, s: &str) -> Result<()> {
     if path.starts_with("crates/pipit-2d/src/native/sdl")
+        || path.starts_with("crates/pipit-2d/src/native/gpu/")
         || path.starts_with("crates/pipit-sdl/src/")
+        || path.starts_with("crates/pipit-gpu/src/")
+        || path.starts_with("crates/pipit-wgpu/src/")
     {
         owner_thread(path, s)?;
     }
     if path.starts_with("crates/pipit-full/") {
         ensure!(
-            !re!(r"\b(bevy_ecs|bevy_app|wgpu)\b|#!\s*\[\s*feature\s*\(").is_match(s),
+            !re!(r"\b(bevy_ecs|bevy_app|wgpu|pipit_wgpu)\b|#!\s*\[\s*feature\s*\(").is_match(s),
             "{path}: pure stable facade"
         );
     }
@@ -134,8 +148,10 @@ fn instance_vertex_contract() {
         assert!(layout(&bad).is_err(), "{token}");
     }
     for path in [
-        "crates/pipit-2d/src/native/sdl/mod.rs",
+        "crates/pipit-2d/src/native/sdl.rs",
+        "crates/pipit-2d/src/native/gpu/execute.rs",
         "crates/pipit-sdl/src/gpu.rs",
+        "crates/pipit-gpu/src/device.rs",
     ] {
         assert!(per_file(path, "std::thread::spawn(work)").is_err());
     }

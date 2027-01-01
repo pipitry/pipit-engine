@@ -165,6 +165,7 @@ pub(super) fn run(
             let _ = gpu.frame(record).unwrap();
         }
     });
+    clip_planes(gpu, &panels, pipe, targets)?;
     depth(gpu, &panels, target)?;
     gpu.release_custom_pipeline(pipe)?;
     assert!(
@@ -264,6 +265,30 @@ fn reject_invalid(
     Ok(())
 }
 
+fn clip_planes(
+    gpu: &mut GraphicsDevice<'_>,
+    panels: &Panels<'_>,
+    pipe: CustomPipelineId<'_>,
+    targets: RenderTargets,
+) -> Result<(), Error> {
+    // With depth testing disabled, clamping instead of clipping would paint
+    // both halves. Include the hidden-instance sentinel and the exact planes.
+    for z in [-0.25, 0.0, 1.0, 1.25, 2.0] {
+        let _ = gpu.frame(|f| panels.draw(f, pipe, targets, [z, 0., 1., 2.]))?;
+        pixels(gpu, targets.color, |x| {
+            if !(0.0..=1.0).contains(&z) {
+                BLACK
+            } else if x < 4 {
+                RED
+            } else {
+                GREEN
+            }
+        })?;
+    }
+    println!("depth clip: both planes inclusive, out-of-range and z=2 hidden");
+    Ok(())
+}
+
 fn depth(
     gpu: &mut GraphicsDevice<'_>,
     panels: &Panels<'_>,
@@ -299,6 +324,11 @@ fn depth(
         gpu.frame(|f| panels.draw(f, opaque, load, [0.5, 0., 1., 2.]))
             .is_err()
     );
+    // With reverse-Z, a clamped negative value would pass GreaterEqual(0).
+    for z in [-0.25, 1.25, 2.0] {
+        let _ = gpu.frame(|f| panels.draw(f, opaque, clear, [z, 0., 1., 2.]))?;
+        pixels(gpu, target, |_| BLACK)?;
+    }
     let _ = gpu.frame(|f| {
         panels.draw(f, opaque, clear, [0.75, 0., 1., 2.])?;
         panels.draw(f, opaque, load, [0.25, 2., 1., 2.])

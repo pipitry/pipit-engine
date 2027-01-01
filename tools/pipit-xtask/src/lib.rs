@@ -23,10 +23,12 @@ macro_rules! re {
 }
 pub mod arch;
 pub mod closure;
+mod graphics;
 pub mod guards;
 pub mod render;
 pub mod repo;
 pub mod retirement;
+mod shader;
 pub mod source;
 pub fn line(text: &str, pos: usize) -> usize {
     text.as_bytes()[..pos]

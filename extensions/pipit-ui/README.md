@@ -6,7 +6,7 @@ Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文
 
 - Mount templates or construct nodes with inline macros.
 - Update layout, focus and input even when rendering is throttled.
-- Render with your own backend or submit through SDL3 GPU.
+- Use a host renderer or submit through a shared GPU contract.
 
 ## Cargo.toml
 
@@ -21,7 +21,8 @@ pipit-ui = "0.1"
 | --- | --- |
 | `default` | `[]` — DOM, Kit, CSS, macros and text with a host rasterizer. |
 | `hot-reload` | Reload styles during development. |
-| `sdl` | SDL3 GPU submission, independent of font rasterization. |
+| `gpu` | `gpu::Submitter` with a `GpuFrame` callback or a typed `Canvas<G>`, without selecting a driver. |
+| `sdl` | Adds the concrete SDL3 frame callback to `gpu`, independent of font rasterization. |
 | `ttf` | SDL3_ttf font rasterizer; requires SDL3 and SDL3_ttf. |
 
 ## Change a label without replacing its node

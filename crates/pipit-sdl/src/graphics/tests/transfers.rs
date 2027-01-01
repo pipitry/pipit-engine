@@ -2,12 +2,15 @@ use super::*;
 
 const MIB: u32 = 1 << 20;
 
-fn tiered(baseline: u32, max: u32) -> (Queue<Rc<Trace>>, Rc<Trace>) {
+fn tiered(baseline: u32, max: u32) -> (Queue<Recorder>, Rc<Trace>) {
     let trace = Rc::<Trace>::default();
-    (Queue::new(trace.clone(), baseline, max).unwrap(), trace)
+    (
+        Queue::new(Recorder(trace.clone()), baseline, max).unwrap(),
+        trace,
+    )
 }
 
-fn submit(q: &mut Queue<Rc<Trace>>, bytes: u32) -> Result<Receipt, Error> {
+fn submit(q: &mut Queue<Recorder>, bytes: u32) -> Result<Receipt, Error> {
     let mut tx = q.begin()?;
     tx.step(|tx| {
         tx.upload(bytes, |_, _, start| {
@@ -21,7 +24,7 @@ fn submit(q: &mut Queue<Rc<Trace>>, bytes: u32) -> Result<Receipt, Error> {
 #[test]
 fn bounds_apply_before_allocation_and_include_padding_across_segments() {
     for (base, max) in [(0, 1), (512, 511), (1, (1 << 30) + 1), (1, u32::MAX)] {
-        assert!(Queue::new(Rc::<Trace>::default(), base, max).is_err());
+        assert!(Queue::new(Recorder::default(), base, max).is_err());
     }
     let (mut q, t) = tiered(8 * MIB, 64 * MIB);
     for n in [0, 64 * MIB + 1, u32::MAX] {

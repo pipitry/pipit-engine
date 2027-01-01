@@ -4,18 +4,12 @@ use super::{
     PipelineDesc, Program, SampleCount, TextureDesc, TextureFormat, TextureUsage, ffi,
     table::{Resources, Surface},
 };
-use crate::graphics::{CustomDrawPass, DepthLoad, DrawStream, LoadOp, Rect, Viewport};
+use crate::graphics::{CustomDrawPass, DepthLoad, DrawStream, LoadOp, Rect};
 use crate::sdl::checked;
 use crate::{BufferRange, Error};
 use std::ptr::{self, NonNull};
 
-/// Retains an immutable borrow of the registered program so pointer equality
-/// cannot be fooled by a different package occupying the same address later.
-#[derive(Clone, Copy)]
-pub struct CustomPipelineId<'p> {
-    key: u32,
-    program: &'p Program<'p>,
-}
+use pipit_gpu::{CustomPipelineId, RenderTargets, backend::Attachments};
 
 pub(super) struct Custom<'id> {
     pipeline: GraphicsPipeline<'id>,
@@ -26,28 +20,6 @@ pub(super) struct Custom<'id> {
     depth: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct RenderTargets {
-    pub color: GpuTextureId,
-    pub load: LoadOp,
-    /// Required for Four, forbidden for One. Both color images are stored.
-    pub resolve: Option<GpuTextureId>,
-    pub depth: Option<(GpuTextureId, DepthLoad)>,
-    pub viewport: Option<Viewport>,
-}
-
-impl RenderTargets {
-    pub fn new(color: GpuTextureId, load: LoadOp) -> Self {
-        Self {
-            color,
-            load,
-            resolve: None,
-            depth: None,
-            viewport: None,
-        }
-    }
-}
-
 impl GraphicsDevice<'_> {
     pub fn custom_pipeline<'p>(
         &mut self,
@@ -55,19 +27,21 @@ impl GraphicsDevice<'_> {
         desc: PipelineDesc<'_>,
     ) -> Result<CustomPipelineId<'p>, Error> {
         let pipeline = self.create_graphics(program, desc)?;
-        let key = self.resources.custom.insert(Custom {
-            pipeline,
-            instance_stride: Attribute::stride(desc.instance)?,
-            blend: desc.blend,
-            color: desc.color,
-            samples: desc.samples,
-            depth: desc.depth != DepthTest::Disabled,
-        })?;
-        Ok(CustomPipelineId { key, program })
+        self.resources.custom.insert_custom(
+            Custom {
+                pipeline,
+                instance_stride: Attribute::stride(desc.instance)?,
+                blend: desc.blend,
+                color: desc.color,
+                samples: desc.samples,
+                depth: desc.depth != DepthTest::Disabled,
+            },
+            program,
+        )
     }
 
     pub fn release_custom_pipeline(&mut self, id: CustomPipelineId<'_>) -> Result<(), Error> {
-        self.resources.custom.release(id.key)
+        self.resources.custom.release(id.key())
     }
 }
 
@@ -77,17 +51,6 @@ pub(super) struct OpenPass {
     pipeline: Option<u32>,
     viewport: Option<Rect>,
     scissor: Option<Rect>,
-}
-
-impl RenderTargets {
-    // A viewport/scissor or PSO change is not an attachment boundary.
-    fn continues(self, previous: Self) -> bool {
-        self.load == LoadOp::Load
-            && self.color == previous.color
-            && self.resolve == previous.resolve
-            && self.depth.map(|d| d.0) == previous.depth.map(|d| d.0)
-            && self.depth.is_none_or(|(_, load)| load == DepthLoad::Load)
-    }
 }
 
 struct Active(NonNull<ffi::RenderPass>);
@@ -108,8 +71,8 @@ impl Frame<'_, '_> {
         self.copy = None;
         let resources = self.resources;
         self.tx.step(|tx| {
-            let state = resources.custom.get(id.key)?;
-            if !ptr::eq(pass.program, id.program) || state.blend != pass.blend {
+            let state = resources.custom.get(id.key())?;
+            if !id.matches(pass.program) || state.blend != pass.blend {
                 return Err(Error::Graphics(
                     "draw program or blend differs from pipeline",
                 ));
@@ -124,7 +87,7 @@ impl Frame<'_, '_> {
             let fragment = resources.slots(f, pass.fragment, &targets_in_use, None)?;
             let viewport = targets.viewport.unwrap_or(Rect::full(pass.size));
             viewport.validate(pass.size)?;
-            let attachments = resources.attachments(
+            let attachments = resources.textures.attachments(
                 TextureDesc {
                     size: pass.size,
                     format: state.color,
@@ -148,7 +111,7 @@ impl Frame<'_, '_> {
                 .is_some_and(|p| targets.continues(p.targets))
             {
                 self.active = None;
-                let guard = attachments.begin(cmd, &targets)?;
+                let guard = begin(&attachments, cmd, &targets)?;
                 attachments.record(tx.journal());
                 self.active = Some(OpenPass {
                     targets,
@@ -166,9 +129,9 @@ impl Frame<'_, '_> {
             // SAFETY: registered pipeline and targets match, input pointers
             // belong to the frame. SDL copies uniform data during the call.
             unsafe {
-                if active.pipeline != Some(id.key) {
+                if active.pipeline != Some(id.key()) {
                     ffi::SDL_BindGPUGraphicsPipeline(raw, state.pipeline.handle.raw());
-                    active.pipeline = Some(id.key);
+                    active.pipeline = Some(id.key());
                 }
                 if active.viewport != Some(viewport) {
                     ffi::pipit_region(raw, viewport, true);
@@ -202,107 +165,36 @@ impl Frame<'_, '_> {
     }
 }
 
-struct Attachments<'a> {
-    color: &'a Surface,
-    resolve: Option<&'a Surface>,
-    depth: Option<&'a Surface>,
-}
-
-impl Attachments<'_> {
-    fn record(&self, journal: &mut crate::graphics::state::Journal) {
-        for image in [Some(self.color), self.resolve, self.depth]
-            .into_iter()
-            .flatten()
-        {
-            journal.record(&image.contents, 0);
-        }
-    }
-    fn begin(&self, cmd: *mut ffi::Command, targets: &RenderTargets) -> Result<Active, Error> {
-        let clear = match &targets.load {
-            LoadOp::Clear(rgba) => rgba.as_ptr(),
-            LoadOp::Load => ptr::null(),
-        };
-        let z = match &targets.depth {
-            Some((_, DepthLoad::Clear(z))) => ptr::from_ref(z),
-            _ => ptr::null(),
-        };
-        let raw = |image: &Surface| image.handle.raw();
-        // SAFETY: validated non-aliased attachments, matching sample counts;
-        // clear values borrowed only until the bridge copies them.
-        let raw = unsafe {
-            ffi::pipit_begin(
-                cmd,
-                raw(self.color),
-                clear,
-                self.resolve.map_or(ptr::null_mut(), raw),
-                self.depth.map_or(ptr::null_mut(), raw),
-                z,
-            )
-        };
-        checked(raw, "begin custom render pass").map(Active)
-    }
+fn begin(
+    attachments: &Attachments<'_, super::Owned<ffi::Texture>>,
+    cmd: *mut ffi::Command,
+    targets: &RenderTargets,
+) -> Result<Active, Error> {
+    let clear = match &targets.load {
+        LoadOp::Clear(rgba) => rgba.as_ptr(),
+        LoadOp::Load => ptr::null(),
+    };
+    let z = match &targets.depth {
+        Some((_, DepthLoad::Clear(z))) => ptr::from_ref(z),
+        _ => ptr::null(),
+    };
+    let raw = |image: &Surface| image.handle.raw();
+    // SAFETY: validated non-aliased attachments, matching sample counts;
+    // clear values borrowed only until the bridge copies them.
+    let raw = unsafe {
+        ffi::pipit_begin(
+            cmd,
+            raw(attachments.color),
+            clear,
+            attachments.resolve.map_or(ptr::null_mut(), raw),
+            attachments.depth.map_or(ptr::null_mut(), raw),
+            z,
+        )
+    };
+    checked(raw, "begin custom render pass").map(Active)
 }
 
 impl Resources<'_> {
-    fn attachments(
-        &self,
-        color: TextureDesc,
-        depth_enabled: bool,
-        targets: RenderTargets,
-    ) -> Result<Attachments<'_>, Error> {
-        let invalid = Error::Graphics("invalid color, resolve or depth attachment");
-        if color.usage != TextureUsage::Color
-            || depth_enabled != targets.depth.is_some()
-            || (color.samples == SampleCount::Four) != targets.resolve.is_some()
-        {
-            return Err(invalid);
-        }
-        let attach = |id: GpuTextureId, expected, load| {
-            let t = self.textures.get(id.key())?;
-            if t.desc != expected {
-                return Err(Error::Graphics("attachment descriptor mismatch"));
-            }
-            if load {
-                t.contents.value()?;
-            }
-            Ok(t)
-        };
-        if let LoadOp::Clear(c) = targets.load
-            && !c.into_iter().all(f32::is_finite)
-        {
-            return Err(invalid);
-        }
-        let mut out = Attachments {
-            color: attach(targets.color, color, targets.load == LoadOp::Load)?,
-            resolve: None,
-            depth: None,
-        };
-        if let Some(id) = targets.resolve {
-            out.resolve = Some(attach(
-                id,
-                TextureDesc {
-                    samples: SampleCount::One,
-                    ..color
-                },
-                false,
-            )?);
-        }
-        if let Some((id, op)) = targets.depth {
-            if let DepthLoad::Clear(z) = op
-                && !(0.0..=1.0).contains(&z)
-            {
-                return Err(invalid);
-            }
-            let depth = TextureDesc {
-                format: TextureFormat::Depth32Float,
-                usage: TextureUsage::Depth,
-                ..color
-            };
-            out.depth = Some(attach(id, depth, op == DepthLoad::Load)?);
-        }
-        Ok(out)
-    }
-
     fn vertex(&self, range: BufferRange) -> Result<*mut ffi::Buffer, Error> {
         let buffer = self.buffer(range)?;
         buffer.stream.check(BufferKind::Vertex, 4)?;
@@ -359,8 +251,9 @@ impl Frame<'_, '_> {
             let color = self.resources.textures.get(targets.color.key())?.desc;
             let attachments =
                 self.resources
+                    .textures
                     .attachments(color, targets.depth.is_some(), targets)?;
-            let _pass = attachments.begin(tx.command()?.0.as_ptr(), &targets)?;
+            let _pass = begin(&attachments, tx.command()?.0.as_ptr(), &targets)?;
             attachments.record(tx.journal());
             Ok(())
         })

@@ -9,8 +9,8 @@ work to Pipit and which decisions still belong to the host.
 | Guide | When to use it | 中文索引 |
 | --- | --- | --- |
 | [Simulation](simulation.md) | Choose a crate, schedule systems and recover from a failed tick | 模拟、调度与回放 |
-| [Native setup](native.md) | Build SDL bridges and handle desktop or Android lifecycle events | 原生环境与窗口 |
-| [Rendering](rendering.md) | Map coordinates, upload resources and interpret submission receipts | 渲染与读回 |
+| [Native setup](native.md) | Choose SDL GPU or wgpu, build SDL bridges and handle window lifetimes | 原生环境与窗口 |
+| [Rendering](rendering.md) | Share submitters, poll captures and compare Metal pixels | 渲染与读回 |
 | [Shaders](shaders.md) | Compile Slang, select backends and check resource layouts | 着色器工具与格式 |
 | [Audio](audio.md) | Schedule PCM output and recover from backpressure | 混音与队列 |
 | [UI](ui.md) | Mount controls, route input and update a text atlas | 界面与文字 |
@@ -43,4 +43,8 @@ cargo run --locked -p pipit-engine --example minimal
 
 In PowerShell use `Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue`
 and `$env:SDL_AUDIO_DRIVER = 'dummy'`. The default example only prints a position.
+For rendering, start with `gpu` to use a device supplied by the host. Select
+`wgpu` for offscreen rendering without SDL linking, `wgpu-native` for a hosted
+window, or `native` for SDL graphics. See [shader setup](shaders.md) before
+running [Metal parity](rendering.md#metal-parity).
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for feedback channels.

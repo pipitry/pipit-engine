@@ -3,7 +3,7 @@ name = "pipit-2d"
 version.workspace = true
 edition = "2024"
 rust-version = "1.97.1"
-description = "Backend-independent 2D cameras and sprite batching with an optional SDL3 renderer"
+description = "Backend-independent 2D cameras and sprite batching with optional GPU submission"
 repository = "https://github.com/pipitry/pipit-engine"
 homepage = "https://github.com/pipitry/pipit-engine"
 publish = true
@@ -21,9 +21,11 @@ workspace = true
 
 [features]
 default = []
-sdl = ["dep:pipit-sdl"]
+gpu = ["dep:pipit-gpu"]
+sdl = ["gpu", "dep:pipit-sdl"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
 pipit-sdl = { workspace = true, optional = true, features = ["gpu", "window"] }
 bytemuck = { workspace = true }
 

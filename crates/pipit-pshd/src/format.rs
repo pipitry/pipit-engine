@@ -1,6 +1,7 @@
 use crate::{Binding, CROSS_ENTRY, Format, Kind, Layout, MAX_BINDINGS, Payload, Stage, payload};
 
 pub const MAGIC: &[u8; 8] = b"PIPSHD01";
+pub const MAGIC_V2: &[u8; 8] = b"PIPSHD02";
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ENTRY: usize = 255;
 const RECORD: usize = 12;
@@ -44,9 +45,13 @@ impl<'a> Shader<'a> {
             return Err("shader package too large");
         }
         let (body, sum) = bytes.split_last_chunk::<4>().ok_or("truncated package")?;
-        let mut data = body
-            .strip_prefix(MAGIC)
-            .ok_or("unknown shader magic/version")?;
+        let (mut data, max_formats) = if let Some(data) = body.strip_prefix(MAGIC) {
+            (data, 3)
+        } else if let Some(data) = body.strip_prefix(MAGIC_V2) {
+            (data, 4)
+        } else {
+            return Err("unknown shader magic/version");
+        };
         let stage = match word(&mut data)? {
             1 => Stage::Vertex,
             2 => Stage::Fragment,
@@ -59,7 +64,7 @@ impl<'a> Shader<'a> {
         let variants = word(&mut data)? as usize;
         if !(1..=MAX_ENTRY).contains(&name_len)
             || count > MAX_BINDINGS
-            || !(1..=3).contains(&variants)
+            || !(1..=max_formats).contains(&variants)
         {
             return Err("invalid entry length or table count");
         }
@@ -96,6 +101,7 @@ impl<'a> Shader<'a> {
                 1 => Format::SpirV,
                 2 => Format::Msl,
                 3 => Format::Dxil,
+                4 if max_formats == 4 => Format::Wgsl,
                 _ => return Err("unknown payload format"),
             };
             if payloads.last().is_some_and(|p| p.format >= format) {
@@ -118,6 +124,9 @@ impl<'a> Shader<'a> {
                 entry: native,
                 code,
             });
+        }
+        if max_formats == 4 && !payloads.iter().any(|p| p.format == Format::Wgsl) {
+            return Err("missing WGSL in PIPSHD02");
         }
         if !data.is_empty() || checksum(body) != u32::from_le_bytes(*sum) {
             return Err("trailing bytes or checksum mismatch");
@@ -165,10 +174,15 @@ pub fn encode(
     layout: &Layout,
     variants: &[(Format, &[u8])],
 ) -> Result<Vec<u8>, &'static str> {
-    if entry.len() > MAX_ENTRY || !(1..=3).contains(&variants.len()) {
+    if entry.len() > MAX_ENTRY || !(1..=4).contains(&variants.len()) {
         return Err("invalid entry or payload count");
     }
-    let mut out = MAGIC.to_vec();
+    let magic = if variants.iter().any(|v| v.0 == Format::Wgsl) {
+        MAGIC_V2
+    } else {
+        MAGIC
+    };
+    let mut out = magic.to_vec();
     out.extend((layout.stage as u32).to_le_bytes());
     for n in layout.workgroup {
         out.extend(n.to_le_bytes());

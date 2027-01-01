@@ -1,0 +1,431 @@
+# Exact identities and incoming edges for native graphics and shader translation.
+# Generated from the pinned dependency resolution. Changes require graph review.
+[[package]]
+name = "allocator-api2"
+version = "0.2.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["hashbrown|0.16.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc"
+[[package]]
+name = "android_system_properties"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "ash"
+version = "0.38.0+1.3.281"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["gpu-allocator|0.28.0|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "debug,default,libloading,loaded,std"
+[[package]]
+name = "bit-set"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "bit-vec"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["bit-set|0.11.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "block2"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-metal|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc,default,std"
+[[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "codespan-reporting"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std,termcolor"
+[[package]]
+name = "concurrent-queue"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "crunchy"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["half|2.7.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default,limit_128"
+[[package]]
+name = "dispatch2"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-core-foundation|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-core-graphics|0.3.2|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "document-features"
+version = "0.2.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default"
+[[package]]
+name = "fixedbitset"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["petgraph|0.8.3|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "foldhash"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["hashbrown|0.15.5|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "futures-core"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["futures-util|0.3.34|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "futures-task"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["futures-util|0.3.34|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "futures-util"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["js-sys|0.3.105|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "gpu-allocator"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "d3d12,hashbrown,vulkan"
+[[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "num-traits"
+[[package]]
+name = "hashbrown"
+version = "0.15.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["petgraph|0.8.3|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default-hasher,inline-more"
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["ash|0.38.0+1.3.281|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "litrs"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["document-features|0.2.12|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "macro_rules_attribute"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default"
+[[package]]
+name = "macro_rules_attribute-proc_macro"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["macro_rules_attribute|0.2.3|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "naga"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["pipit-shaderc|workspace|", "pipit-wgpu|workspace|", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-naga-bridge|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default,hlsl-out,msl-out,spv-in,spv-out,termcolor,wgsl-in"
+[[package]]
+name = "naga-types"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "objc2"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["block2|0.6.2|registry+https://github.com/rust-lang/crates.io-index", "dispatch2|0.3.1|registry+https://github.com/rust-lang/crates.io-index", "objc2-core-foundation|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-core-graphics|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-foundation|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-io-surface|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-metal|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-quartz-core|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "raw-window-metal|1.1.0|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc,default,std"
+[[package]]
+name = "objc2-core-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-core-graphics|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-foundation|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-io-surface|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-quartz-core|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "raw-window-metal|1.1.0|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "CFArray,CFAttributedString,CFCGTypes,CFCalendar,CFCharacterSet,CFData,CFDate,CFDictionary,CFError,CFFileSecurity,CFLocale,CFMachPort,CFMessagePort,CFRunLoop,CFSet,CFStream,CFURL,alloc,bitflags,objc2,std"
+[[package]]
+name = "objc2-core-graphics"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-quartz-core|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "CGColor,CGColorSpace,CGContext,CGPath,alloc,objc2,std"
+[[package]]
+name = "objc2-encode"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2|0.6.5|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc,std"
+[[package]]
+name = "objc2-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-metal|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "objc2-quartz-core|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "raw-window-metal|1.1.0|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "NSArray,NSBundle,NSData,NSDictionary,NSEnumerator,NSError,NSGeometry,NSKeyValueObserving,NSNull,NSObjCRuntime,NSObject,NSProcessInfo,NSRange,NSString,NSThread,NSURL,NSValue,alloc,bitflags,objc2-core-foundation,std"
+[[package]]
+name = "objc2-io-surface"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-core-graphics|0.3.2|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "objc2-metal"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["objc2-quartz-core|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "MTLAccelerationStructure,MTLAccelerationStructureCommandEncoder,MTLAccelerationStructureTypes,MTLAllocation,MTLArgument,MTLArgumentEncoder,MTLBlitCommandEncoder,MTLBlitPass,MTLBuffer,MTLCaptureManager,MTLCaptureScope,MTLCommandBuffer,MTLCommandEncoder,MTLCommandQueue,MTLComputeCommandEncoder,MTLComputePass,MTLComputePipeline,MTLCounters,MTLDataType,MTLDepthStencil,MTLDevice,MTLDrawable,MTLEvent,MTLGPUAddress,MTLIndirectCommandBuffer,MTLIndirectCommandEncoder,MTLLibrary,MTLLogState,MTLPipeline,MTLPixelFormat,MTLRenderCommandEncoder,MTLRenderPass,MTLRenderPipeline,MTLResidencySet,MTLResource,MTLSampler,MTLStageInputOutputDescriptor,MTLTexture,MTLTypes,MTLVertexDescriptor,alloc,bitflags,block2,std"
+[[package]]
+name = "objc2-quartz-core"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["raw-window-metal|1.1.0|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "CALayer,CAMetalLayer,alloc,bitflags,objc2-core-foundation,objc2-core-graphics,objc2-metal,std"
+[[package]]
+name = "ordered-float"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "pastey"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["macro_rules_attribute|0.2.3|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "petgraph"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "graphmap"
+[[package]]
+name = "pin-project-lite"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["futures-util|0.3.34|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "pollster"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["pipit-wgpu|workspace|"]
+features = ""
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["portable-atomic-util|0.2.8|registry+https://github.com/rust-lang/crates.io-index", "wgpu-sync|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default,fallback,require-cas"
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-sync|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc,default"
+[[package]]
+name = "presser"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["gpu-allocator|0.28.0|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "profiling"
+version = "1.0.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "range-alloc"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "raw-window-handle"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["pipit-sdl|workspace|", "pipit-wgpu|workspace|", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc,std"
+[[package]]
+name = "raw-window-metal"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "alloc,default,std"
+[[package]]
+name = "renderdoc-sys"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "rustc-hash"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "slab"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["futures-util|0.3.34|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "spirv"
+version = "0.4.0+sdk-1.4.341.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["naga|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "static_assertions"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["codespan-reporting|0.13.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "cjk,default"
+[[package]]
+name = "wasm-bindgen-futures"
+version = "0.4.78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "web-sys"
+version = "0.3.105"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-types|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+[[package]]
+name = "wgpu"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["pipit-wgpu|workspace|"]
+features = "dx12,metal,naga-ir,std,vulkan,wgsl"
+[[package]]
+name = "wgpu-core"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "default,dx12,metal,portable-atomic,renderdoc,std,vulkan,wgpu-core-deps-apple,wgpu-core-deps-linux-android-bsd,wgpu-core-deps-windows,wgsl"
+[[package]]
+name = "wgpu-core-deps-apple"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "metal"
+[[package]]
+name = "wgpu-core-deps-linux-android-bsd"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "renderdoc,vulkan"
+[[package]]
+name = "wgpu-core-deps-windows"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "dx12,renderdoc,vulkan"
+[[package]]
+name = "wgpu-hal"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core-deps-apple|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core-deps-linux-android-bsd|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core-deps-windows|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "dx12,metal,portable-atomic,renderdoc,vulkan"
+[[package]]
+name = "wgpu-naga-bridge"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "wgpu-sync"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "portable-atomic,std"
+[[package]]
+name = "wgpu-types"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-core|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu-naga-bridge|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "wgpu|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows"
+version = "0.62.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["gpu-allocator|0.28.0|registry+https://github.com/rust-lang/crates.io-index", "wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index"]
+features = "Win32,Win32_Devices,Win32_Devices_DeviceAndDriverInstallation,Win32_Devices_Display,Win32_Foundation,Win32_Graphics,Win32_Graphics_Direct3D,Win32_Graphics_Direct3D12,Win32_Graphics_Direct3D_Dxc,Win32_Graphics_Direct3D_Fxc,Win32_Graphics_DirectComposition,Win32_Graphics_Dxgi,Win32_Graphics_Dxgi_Common,Win32_Graphics_Gdi,Win32_Security,Win32_System,Win32_System_Diagnostics,Win32_System_Diagnostics_Debug,Win32_System_Kernel,Win32_System_Performance,Win32_System_Threading,Win32_UI,Win32_UI_WindowsAndMessaging,default,std"
+[[package]]
+name = "windows-collections"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows-core"
+version = "0.62.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["wgpu-hal|31.0.1|registry+https://github.com/rust-lang/crates.io-index", "windows-collections|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "windows-future|0.3.2|registry+https://github.com/rust-lang/crates.io-index", "windows-numerics|0.3.1|registry+https://github.com/rust-lang/crates.io-index", "windows|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows-future"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows-implement"
+version = "0.60.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows-core|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "windows-interface"
+version = "0.59.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows-core|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""
+[[package]]
+name = "windows-numerics"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows-result"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows-core|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows-strings"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows-core|0.62.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = "std"
+[[package]]
+name = "windows-threading"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+parents = ["windows-future|0.3.2|registry+https://github.com/rust-lang/crates.io-index"]
+features = ""

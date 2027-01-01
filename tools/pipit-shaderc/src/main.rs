@@ -1,8 +1,10 @@
 //! Offline only. Never invoke a compiler from the renderer or a build script.
 #![forbid(unsafe_code)]
 
+mod abi;
 mod cross;
 mod reflect;
+mod wgsl;
 
 use pipit_pshd::{Format, MAX_BYTES, Shader, Stage, encode};
 use std::{
@@ -14,7 +16,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const USAGE: &str = "pipit-shaderc compile <vertex|fragment|compute> <entry> <input.slang> <output.pshd> [--msl] [--dxil] [--validate-metal]
+const USAGE: &str = "pipit-shaderc compile <vertex|fragment|compute> <entry> <input.slang> <output.pshd> [--msl] [--dxil] [--wgsl] [--validate-metal]
 pipit-shaderc check <input.pshd> [--validate-metal]
 SPIR-V is always included. --msl emits source; --validate-metal also requires the macOS Metal compiler.";
 
@@ -73,6 +75,7 @@ impl Drop for Scratch {
 struct Targets {
     msl: bool,
     dxil: bool,
+    wgsl: bool,
     validate_metal: bool,
 }
 
@@ -83,6 +86,7 @@ impl Targets {
             match flag.as_str() {
                 "--msl" if !opts.msl => opts.msl = true,
                 "--dxil" if !opts.dxil => opts.dxil = true,
+                "--wgsl" if !opts.wgsl => opts.wgsl = true,
                 "--validate-metal" if !opts.validate_metal => opts.validate_metal = true,
                 _ => return Err(format!("unknown or duplicate option: {flag}").into()),
             }
@@ -110,6 +114,11 @@ impl Targets {
         if self.dxil {
             dxil = cross::dxil(dir, &path, &layout, entry)?;
             codes.push((Format::Dxil, &dxil));
+        }
+        let wgsl;
+        if self.wgsl {
+            wgsl = wgsl::compile(dir, &spirv, &layout, entry, &json)?;
+            codes.push((Format::Wgsl, wgsl.as_bytes()));
         }
         Ok(encode(entry, &layout, &codes)?)
     }
@@ -178,7 +187,7 @@ fn compile(
 }
 
 fn check(input: &Path, targets: &mut Targets) -> Result<Vec<u8>> {
-    if targets.msl || targets.dxil {
+    if targets.msl || targets.dxil || targets.wgsl {
         return Err(USAGE.into());
     }
     let bytes = read(input)?;
@@ -188,6 +197,7 @@ fn check(input: &Path, targets: &mut Targets) -> Result<Vec<u8>> {
     fs::write(scratch.0.join("shader.spv"), spirv.code)?;
     targets.msl = shader.payloads().iter().any(|p| p.format == Format::Msl);
     targets.dxil = shader.payloads().iter().any(|p| p.format == Format::Dxil);
+    targets.wgsl = shader.payloads().iter().any(|p| p.format == Format::Wgsl);
     let rebuilt = targets.package(&scratch.0, shader.layout().stage(), shader.entry())?;
     if bytes != rebuilt {
         return Err("reflection, payload or compiler version differs from package".into());

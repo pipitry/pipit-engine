@@ -30,6 +30,8 @@ mod layout_read;
 pub use layout_read::{GlyphRead, TextLayoutRead};
 mod frame;
 mod geometry;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod kit;
 mod paint;
 mod runtime;

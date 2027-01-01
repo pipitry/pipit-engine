@@ -21,6 +21,7 @@ pipit-pshd = "0.1"
 | --- | --- |
 | `default` | `[]` — read and select shader payloads. |
 | `encode` | Write packages offline with `encode`. |
+| `portable` | Map bindings and normalize a private SPIR-V copy without compiler dependencies. |
 
 ## Describe a tint pass
 

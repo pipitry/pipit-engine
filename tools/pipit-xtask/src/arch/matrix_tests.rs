@@ -1,6 +1,158 @@
 use super::*;
 
 #[test]
+fn contract_accepts_only_the_local_feature_free_reader() {
+    let g = workspace_graph();
+    let p = &g["pipit-gpu"];
+    let reader = &p.dependencies[0];
+    assert!(edge(p, reader));
+    let path = "crates/pipit-gpu/Cargo.toml";
+    let base = "[dependencies]\npipit-pshd = { workspace = true }\n";
+    check_tables(path, &toml::from_str(base).unwrap()).unwrap();
+    for kind in [None, Some("dev"), Some("build")] {
+        for target in [None, Some("cfg(windows)")] {
+            for name in [
+                "pipit-sdl",
+                "pipit-window",
+                "cc",
+                "driver",
+                "sdl3-sys",
+                "wgpu",
+            ] {
+                let dep = Dep {
+                    name: name.into(),
+                    kind: kind.map(String::from),
+                    target: target.map(String::from),
+                    ..reader.clone()
+                };
+                assert!(!edge(p, &dep));
+                let scope = target.map(|t| format!("target.'{t}'.")).unwrap_or_default();
+                let prefix = kind.map(|k| format!("{k}-")).unwrap_or_default();
+                let table = if scope.is_empty() && prefix.is_empty() {
+                    String::new()
+                } else {
+                    format!("[{scope}{prefix}dependencies]\n")
+                };
+                let bad = format!("{base}{table}hidden = {{ package = '{name}', version = '1' }}");
+                assert!(check_tables(path, &toml::from_str(&bad).unwrap()).is_err());
+            }
+        }
+    }
+    for dep in [
+        Dep {
+            features: vec!["encode".into()],
+            ..reader.clone()
+        },
+        Dep {
+            path: None,
+            ..reader.clone()
+        },
+        Dep {
+            rename: Some("other".into()),
+            ..reader.clone()
+        },
+    ] {
+        assert!(!edge(p, &dep));
+    }
+}
+
+#[test]
+fn offline_capabilities_have_one_exact_owner() {
+    let graph = workspace_graph();
+    let tool = &graph[shader::COMPILER];
+    for d in tool.dependencies.iter().filter(|d| d.name != "serde_json") {
+        assert!(edge(tool, d));
+        for p in graph.values().filter(|p| p.name != tool.name) {
+            let allowed = if extensions::candidate(&p.name) {
+                extensions::edge(p, d)
+            } else {
+                edge(p, d)
+            };
+            assert!(!allowed, "{} -> {}", p.name, d.name);
+        }
+        for bad in [
+            Dep {
+                target: Some("cfg(any())".into()),
+                ..d.clone()
+            },
+            Dep {
+                rename: Some("hidden".into()),
+                ..d.clone()
+            },
+            Dep {
+                kind: Some("dev".into()),
+                ..d.clone()
+            },
+            Dep {
+                kind: Some("build".into()),
+                ..d.clone()
+            },
+            Dep {
+                optional: true,
+                ..d.clone()
+            },
+            Dep {
+                features: vec!["wgsl-out".into()],
+                ..d.clone()
+            },
+            Dep {
+                uses_default_features: true,
+                ..d.clone()
+            },
+        ] {
+            assert!(!edge(tool, &bad));
+        }
+    }
+    for feature in ["portable", "encode"] {
+        let mut owner = graph["pipit-sdl"].clone();
+        let mut reader = owner
+            .dependencies
+            .iter()
+            .find(|d| d.name == "pipit-pshd")
+            .unwrap()
+            .clone();
+        reader.rename = Some("alias".into());
+        owner
+            .features
+            .insert("hidden".into(), vec![format!("alias?/{feature}")]);
+        assert!(!edge(&owner, &reader));
+    }
+}
+
+#[test]
+fn handles_are_exclusive_to_window_and_the_alternate_backend() {
+    let g = workspace_graph();
+    let sdl = &g["pipit-sdl"];
+    let dep = sdl
+        .dependencies
+        .iter()
+        .find(|d| d.name == graphics::RWH)
+        .unwrap();
+    let required = Dep {
+        optional: false,
+        ..dep.clone()
+    };
+    for p in g.values() {
+        assert_eq!(edge(p, dep), p.name == "pipit-sdl", "{}", p.name);
+        assert_eq!(edge(p, &required), p.name == "pipit-wgpu", "{}", p.name);
+    }
+    for gate in ["audio", "default", "gpu", "full", "hidden"] {
+        let mut p = sdl.clone();
+        p.features
+            .entry(gate.into())
+            .or_default()
+            .push("dep:raw-window-handle".into());
+        assert!(!edge(&p, dep));
+    }
+    let path = "crates/pipit-sdl/Cargo.toml";
+    let manifest = fs::read_to_string(Path::new("../..").join(path)).unwrap();
+    for gate in ["window", "audio"] {
+        let bad = manifest.replace(&format!("{gate} = ["), &format!("{gate} = [\"gpu\", "));
+        assert!(check_tables(path, &toml::from_str(&bad).unwrap()).is_err());
+    }
+}
+
+#[test]
 fn extension_is_not_a_core_dev_escape() {
     let graph = workspace_graph();
     for owner in graph
@@ -127,23 +279,29 @@ fn native_bridges_require_exact_forwarding_even_through_aliases() {
 
 #[test]
 fn flow_is_an_exclusive_opt_in() {
-    let mut p = Package {
-        name: "pipit-engine".into(),
-        ..Default::default()
-    };
-    let mut dep = Dep {
-        name: "pipit-flow".into(),
-        rename: Some("events".into()),
-        ..Default::default()
-    };
-    p.features.insert("flow".into(), vec!["dep:events".into()]);
+    let mut p = workspace_graph()["pipit-engine"].clone();
+    let mut dep = p
+        .dependencies
+        .iter()
+        .find(|d| d.name == "pipit-flow")
+        .unwrap()
+        .clone();
+    assert!(edge(&p, &dep));
+    dep.optional = false;
     assert!(!edge(&p, &dep));
     dep.optional = true;
-    assert!(edge(&p, &dep));
-    for flag in ["flow", "dep:events", "events/default", "events?/default"] {
+    for flag in [
+        "flow",
+        "dep:pipit-flow",
+        "pipit-flow/default",
+        "pipit-flow?/default",
+    ] {
         p.features.insert("hidden".into(), vec![flag.into()]);
         assert!(!edge(&p, &dep), "{flag}");
     }
+    p.features.remove("hidden");
+    dep.rename = Some("events".into());
+    assert!(!edge(&p, &dep));
     let flow = Package {
         name: "pipit-flow".into(),
         ..Default::default()

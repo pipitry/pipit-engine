@@ -3,7 +3,7 @@ name = "pipit-full"
 version.workspace = true
 edition = "2024"
 rust-version = "1.97.1"
-description = "Pipit simulation, ECS and SDL3 device facade"
+description = "Pipit simulation, ECS, SDL3 and wgpu device APIs"
 license-file = "LICENSE"
 repository = "https://github.com/pipitry/pipit-engine"
 homepage = "https://github.com/pipitry/pipit-engine"
@@ -21,10 +21,15 @@ workspace = true
 
 [features]
 default = []
+gpu = ["dep:pipit-gpu"]
+wgpu = ["gpu", "dep:pipit-wgpu"]
+wgpu-native = ["wgpu", "pipit-sdl/window", "pipit-sdl/audio"]
 sdl = ["pipit-sdl/full"]
 native = ["sdl"]
 
 [dependencies]
+pipit-gpu = { workspace = true, optional = true }
+pipit-wgpu = { workspace = true, optional = true, default-features = false }
 pipit-core = { workspace = true }
 pipit-headless = { workspace = true }
 pipit-pshd = { workspace = true }

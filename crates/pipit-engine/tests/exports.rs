@@ -10,6 +10,22 @@ fn headless_by_default() {
     same::<pipit_engine::prelude::WakePolicy, pipit_headless::WakePolicy>();
 }
 
+#[cfg(feature = "gpu")]
+#[test]
+fn graphics_exports() {
+    same::<pipit_engine::gpu::DeviceId, pipit_gpu::DeviceId>();
+    #[cfg(feature = "full")]
+    same::<pipit_engine::full::gpu::Error, pipit_gpu::Error>();
+    #[cfg(feature = "wgpu")]
+    same::<pipit_engine::wgpu::GraphicsDevice, pipit_wgpu::GraphicsDevice>();
+    #[cfg(all(feature = "wgpu", feature = "full"))]
+    same::<pipit_engine::full::wgpu::GraphicsDevice, pipit_wgpu::GraphicsDevice>();
+    #[cfg(feature = "ui")]
+    same::<pipit_engine::ui::gpu::Transfers, pipit_ui::gpu::Transfers>();
+    #[cfg(feature = "particles")]
+    same::<pipit_engine::particles::gpu::View, pipit_particles::gpu::View>();
+}
+
 #[cfg(feature = "full-core")]
 #[test]
 fn core_exports() {

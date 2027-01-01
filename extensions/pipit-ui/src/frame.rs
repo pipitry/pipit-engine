@@ -102,11 +102,11 @@ pub struct Frame<'a> {
     pub atlas_size: [u32; 2],
     /// Full mirror for a newly created renderer or after missed uploads.
     pub atlas_pixels: &'a [u8],
-    #[cfg(feature = "sdl")]
-    pub(crate) revision: crate::sdl::Revision,
+    #[cfg(feature = "gpu")]
+    pub(crate) revision: crate::gpu::Revision,
     /// Only the original emission carries a delta against its predecessor.
-    #[cfg(feature = "sdl")]
-    pub(crate) delta_from: Option<crate::sdl::Revision>,
+    #[cfg(feature = "gpu")]
+    pub(crate) delta_from: Option<crate::gpu::Revision>,
     pub(crate) upload: Option<Upload<'a>>,
 }
 

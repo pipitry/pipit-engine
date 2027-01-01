@@ -4,18 +4,12 @@ use super::*;
 
 pub(super) fn native_gates(owner: &str) -> Option<&'static str> {
     Some(match owner {
-        "pipit-particles" => "sdl",
+        "pipit-particles" => "gpu sdl",
+        "pipit-ui" => "gpu sdl ttf hot-reload",
         "pipit-addressables" => "native-runtime build pack",
         "pipit-audio" => "vorbis sdl",
         _ => return None,
     })
-}
-
-fn gates(owner: &str) -> &'static str {
-    match owner {
-        "pipit-ui" => "ttf hot-reload",
-        _ => native_gates(owner).unwrap_or_default(),
-    }
 }
 
 fn device_backend(name: &str) -> bool {
@@ -52,15 +46,15 @@ pub(super) fn valid(p: &Package, d: &Dep) -> bool {
     {
         return false;
     }
-    let protected = gates(owner);
+    let protected = native_gates(owner).unwrap_or_default();
     if protected.is_empty() {
         return true;
     }
-    if p.features
-        .values()
-        .flatten()
-        .any(|flag| listed(protected, flag))
-    {
+    if p.features.iter().any(|(gate, flags)| {
+        flags
+            .iter()
+            .any(|flag| listed(protected, flag) && !(flag == "gpu" && gate == "sdl"))
+    }) {
         return false;
     }
     match (owner, name) {

@@ -80,6 +80,13 @@ up to 384 px, independently of logical layout. Supply your own licensed fonts.
 
 ## Rendering contract
 
+Enable `gpu` to submit through `gpu::Submitter` without selecting a driver.
+Use `submit` with a `&mut dyn GpuFrame` callback, or `submit_with` and a
+`Canvas<G>` implementation for a branded backend frame. `sdl::Submitter` keeps
+the concrete SDL callback. Do not reuse a submitter on another device. A 3×3
+R8 change counts as 9 atlas bytes and writes 12 bytes to word-aligned scratch;
+a 6×3 change counts as 18, not 20. Replaying the same revision uploads nothing.
+
 `UiInstance` is 160 bytes, aligned to 16. Positions and clip rectangles are
 logical. The batch scissor is physical. Do not reinterpret integer tags as floats.
 

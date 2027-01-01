@@ -1,0 +1,413 @@
+# Exact all-target native offscreen resolution.
+[[package]]
+name = "allocator-api2"
+version = "0.2.22"
+features = "alloc"
+[[package]]
+name = "android_system_properties"
+version = "0.1.7"
+features = ""
+[[package]]
+name = "arrayvec"
+version = "0.7.8"
+features = ""
+[[package]]
+name = "ash"
+version = "0.38.0+1.3.281"
+features = "debug,default,libloading,loaded,std"
+[[package]]
+name = "autocfg"
+version = "1.5.1"
+features = ""
+[[package]]
+name = "bit-set"
+version = "0.11.1"
+features = ""
+[[package]]
+name = "bit-vec"
+version = "0.10.2"
+features = ""
+[[package]]
+name = "bitflags"
+version = "2.13.2"
+features = "std"
+[[package]]
+name = "block2"
+version = "0.6.2"
+features = "alloc,default,std"
+[[package]]
+name = "bytemuck"
+version = "1.25.2"
+features = "bytemuck_derive,derive,extern_crate_alloc,min_const_generics"
+[[package]]
+name = "bytemuck_derive"
+version = "1.12.1"
+features = ""
+[[package]]
+name = "cfg-if"
+version = "1.0.4"
+features = ""
+[[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+features = ""
+[[package]]
+name = "codespan-reporting"
+version = "0.13.1"
+features = "std,termcolor"
+[[package]]
+name = "concurrent-queue"
+version = "2.5.0"
+features = "std"
+[[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+features = ""
+[[package]]
+name = "crunchy"
+version = "0.2.4"
+features = "default,limit_128"
+[[package]]
+name = "document-features"
+version = "0.2.12"
+features = "default"
+[[package]]
+name = "equivalent"
+version = "1.0.2"
+features = ""
+[[package]]
+name = "fixedbitset"
+version = "0.5.9"
+features = ""
+[[package]]
+name = "foldhash"
+version = "0.1.5"
+features = ""
+[[package]]
+name = "foldhash"
+version = "0.2.0"
+features = ""
+[[package]]
+name = "gpu-allocator"
+version = "0.28.0"
+features = "d3d12,hashbrown,vulkan"
+[[package]]
+name = "half"
+version = "2.7.1"
+features = "num-traits"
+[[package]]
+name = "hashbrown"
+version = "0.15.5"
+features = "default-hasher,inline-more"
+[[package]]
+name = "hashbrown"
+version = "0.16.1"
+features = "allocator-api2,default,default-hasher,equivalent,inline-more,raw-entry"
+[[package]]
+name = "hashbrown"
+version = "0.17.1"
+features = "default-hasher,inline-more"
+[[package]]
+name = "indexmap"
+version = "2.14.2"
+features = ""
+[[package]]
+name = "libc"
+version = "0.2.189"
+features = "default,std"
+[[package]]
+name = "libloading"
+version = "0.8.9"
+features = ""
+[[package]]
+name = "libm"
+version = "0.2.16"
+features = "arch,default"
+[[package]]
+name = "litrs"
+version = "1.1.0"
+features = ""
+[[package]]
+name = "lock_api"
+version = "0.4.14"
+features = "atomic_usize,default"
+[[package]]
+name = "log"
+version = "0.4.34"
+features = ""
+[[package]]
+name = "macro_rules_attribute"
+version = "0.2.3"
+features = "default"
+[[package]]
+name = "macro_rules_attribute-proc_macro"
+version = "0.2.3"
+features = ""
+[[package]]
+name = "naga"
+version = "31.0.1"
+features = "default,hlsl-out,msl-out,spv-in,spv-out,termcolor,wgsl-in"
+[[package]]
+name = "naga-types"
+version = "31.0.1"
+features = "std"
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+features = "libm"
+[[package]]
+name = "objc2"
+version = "0.6.5"
+features = "alloc,default,std"
+[[package]]
+name = "objc2-core-foundation"
+version = "0.3.2"
+features = "CFArray,CFAttributedString,CFCGTypes,CFCalendar,CFCharacterSet,CFData,CFDate,CFDictionary,CFError,CFFileSecurity,CFLocale,CFMachPort,CFMessagePort,CFRunLoop,CFSet,CFStream,CFURL,alloc,bitflags,objc2,std"
+[[package]]
+name = "objc2-core-graphics"
+version = "0.3.2"
+features = "CGColor,CGColorSpace,CGContext,CGPath,alloc,objc2,std"
+[[package]]
+name = "objc2-encode"
+version = "4.1.0"
+features = "alloc,std"
+[[package]]
+name = "objc2-foundation"
+version = "0.3.2"
+features = "NSArray,NSBundle,NSData,NSDictionary,NSEnumerator,NSError,NSGeometry,NSKeyValueObserving,NSNull,NSObjCRuntime,NSObject,NSProcessInfo,NSRange,NSString,NSThread,NSURL,NSValue,alloc,bitflags,objc2-core-foundation,std"
+[[package]]
+name = "objc2-metal"
+version = "0.3.2"
+features = "MTLAccelerationStructure,MTLAccelerationStructureCommandEncoder,MTLAccelerationStructureTypes,MTLAllocation,MTLArgument,MTLArgumentEncoder,MTLBlitCommandEncoder,MTLBlitPass,MTLBuffer,MTLCaptureManager,MTLCaptureScope,MTLCommandBuffer,MTLCommandEncoder,MTLCommandQueue,MTLComputeCommandEncoder,MTLComputePass,MTLComputePipeline,MTLCounters,MTLDataType,MTLDepthStencil,MTLDevice,MTLDrawable,MTLEvent,MTLGPUAddress,MTLIndirectCommandBuffer,MTLIndirectCommandEncoder,MTLLibrary,MTLLogState,MTLPipeline,MTLPixelFormat,MTLRenderCommandEncoder,MTLRenderPass,MTLRenderPipeline,MTLResidencySet,MTLResource,MTLSampler,MTLStageInputOutputDescriptor,MTLTexture,MTLTypes,MTLVertexDescriptor,alloc,bitflags,block2,std"
+[[package]]
+name = "objc2-quartz-core"
+version = "0.3.2"
+features = "CALayer,CAMetalLayer,alloc,bitflags,objc2-core-foundation,objc2-core-graphics,objc2-metal,std"
+[[package]]
+name = "once_cell"
+version = "1.21.4"
+features = "alloc,race,std"
+[[package]]
+name = "ordered-float"
+version = "5.5.1"
+features = ""
+[[package]]
+name = "parking_lot"
+version = "0.12.5"
+features = "default"
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+features = ""
+[[package]]
+name = "pastey"
+version = "0.2.4"
+features = ""
+[[package]]
+name = "petgraph"
+version = "0.8.3"
+features = "graphmap"
+[[package]]
+name = "pipit-gpu"
+version = "workspace"
+features = ""
+[[package]]
+name = "pipit-pshd"
+version = "workspace"
+features = "portable"
+[[package]]
+name = "pipit-wgpu"
+version = "workspace"
+features = ""
+[[package]]
+name = "pollster"
+version = "1.0.3"
+features = ""
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+features = "default,fallback,require-cas"
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+features = "alloc,default"
+[[package]]
+name = "presser"
+version = "0.3.1"
+features = ""
+[[package]]
+name = "proc-macro2"
+version = "1.0.107"
+features = "default,proc-macro"
+[[package]]
+name = "profiling"
+version = "1.0.18"
+features = ""
+[[package]]
+name = "quote"
+version = "1.0.47"
+features = "default,proc-macro"
+[[package]]
+name = "range-alloc"
+version = "0.1.5"
+features = ""
+[[package]]
+name = "raw-window-handle"
+version = "0.6.2"
+features = "alloc,std"
+[[package]]
+name = "raw-window-metal"
+version = "1.1.0"
+features = "alloc,default,std"
+[[package]]
+name = "redox_syscall"
+version = "0.5.18"
+features = "default,userspace"
+[[package]]
+name = "renderdoc-sys"
+version = "1.1.0"
+features = ""
+[[package]]
+name = "rustc-hash"
+version = "1.1.0"
+features = ""
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+features = ""
+[[package]]
+name = "smallvec"
+version = "1.16.1"
+features = "union"
+[[package]]
+name = "spirv"
+version = "0.4.0+sdk-1.4.341.0"
+features = ""
+[[package]]
+name = "static_assertions"
+version = "1.1.0"
+features = ""
+[[package]]
+name = "syn"
+version = "2.0.119"
+features = "clone-impls,default,derive,full,parsing,printing,proc-macro"
+[[package]]
+name = "syn"
+version = "3.0.5"
+features = "clone-impls,default,derive,parsing,printing,proc-macro"
+[[package]]
+name = "termcolor"
+version = "1.4.1"
+features = ""
+[[package]]
+name = "thiserror"
+version = "2.0.20"
+features = ""
+[[package]]
+name = "thiserror-impl"
+version = "2.0.20"
+features = ""
+[[package]]
+name = "unicode-ident"
+version = "1.0.24"
+features = ""
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+features = "cjk,default"
+[[package]]
+name = "wgpu"
+version = "31.0.1"
+features = "dx12,metal,naga-ir,std,vulkan,wgsl"
+[[package]]
+name = "wgpu-core"
+version = "31.0.1"
+features = "default,dx12,metal,portable-atomic,renderdoc,std,vulkan,wgpu-core-deps-apple,wgpu-core-deps-linux-android-bsd,wgpu-core-deps-windows,wgsl"
+[[package]]
+name = "wgpu-core-deps-apple"
+version = "31.0.1"
+features = "metal"
+[[package]]
+name = "wgpu-core-deps-linux-android-bsd"
+version = "31.0.1"
+features = "renderdoc,vulkan"
+[[package]]
+name = "wgpu-core-deps-windows"
+version = "31.0.1"
+features = "dx12,renderdoc,vulkan"
+[[package]]
+name = "wgpu-hal"
+version = "31.0.1"
+features = "dx12,metal,portable-atomic,renderdoc,vulkan"
+[[package]]
+name = "wgpu-naga-bridge"
+version = "31.0.1"
+features = ""
+[[package]]
+name = "wgpu-sync"
+version = "31.0.1"
+features = "portable-atomic,std"
+[[package]]
+name = "wgpu-types"
+version = "31.0.1"
+features = "std"
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+features = ""
+[[package]]
+name = "windows"
+version = "0.62.2"
+features = "Win32,Win32_Devices,Win32_Devices_DeviceAndDriverInstallation,Win32_Devices_Display,Win32_Foundation,Win32_Graphics,Win32_Graphics_Direct3D,Win32_Graphics_Direct3D12,Win32_Graphics_Direct3D_Dxc,Win32_Graphics_Direct3D_Fxc,Win32_Graphics_DirectComposition,Win32_Graphics_Dxgi,Win32_Graphics_Dxgi_Common,Win32_Graphics_Gdi,Win32_Security,Win32_System,Win32_System_Diagnostics,Win32_System_Diagnostics_Debug,Win32_System_Kernel,Win32_System_Performance,Win32_System_Threading,Win32_UI,Win32_UI_WindowsAndMessaging,default,std"
+[[package]]
+name = "windows-collections"
+version = "0.3.2"
+features = "std"
+[[package]]
+name = "windows-core"
+version = "0.62.2"
+features = "std"
+[[package]]
+name = "windows-future"
+version = "0.3.2"
+features = "std"
+[[package]]
+name = "windows-implement"
+version = "0.60.2"
+features = ""
+[[package]]
+name = "windows-interface"
+version = "0.59.3"
+features = ""
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+features = ""
+[[package]]
+name = "windows-numerics"
+version = "0.3.1"
+features = "std"
+[[package]]
+name = "windows-result"
+version = "0.4.1"
+features = "std"
+[[package]]
+name = "windows-strings"
+version = "0.5.1"
+features = "std"
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+features = "Win32,Win32_Foundation,Win32_Storage,Win32_Storage_FileSystem,Win32_System,Win32_System_Console,Win32_System_SystemInformation,default"
+[[package]]
+name = "windows-threading"
+version = "0.2.1"
+features = ""
+[[package]]
+name = "zerocopy"
+version = "0.8.57"
+features = "derive,simd,zerocopy-derive"
+[[package]]
+name = "zerocopy-derive"
+version = "0.8.57"
+features = ""

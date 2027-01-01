@@ -20,6 +20,12 @@ test:
     {{PIPIT_CARGO}} test --locked --workspace
     ./scripts/matrix.sh
 
+gpu-parity:
+    python3 scripts/gpu-parity.py
+
+shader-matrix spine='':
+    python3 scripts/shader-matrix.py {{if spine == '' { '' } else { '--spine ' + quote(spine) }}}
+
 package:
     python3 tools/pipit-xtask/packages.py
 

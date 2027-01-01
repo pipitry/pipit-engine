@@ -7,12 +7,36 @@ use std::rc::Rc;
 
 /// The callback cannot move out or replace the underlying window. Even if
 /// user code unwinds the claim is released before either owner can be dropped.
+///
+/// Offscreen and presenting callbacks cannot exchange transactions.
+/// ```compile_fail,E0521
+/// use pipit_gpu::{Error, GpuDevice, GpuTextureId, PresentDevice};
+/// use pipit_sdl::graphics::{ClaimedWindow, GraphicsDevice};
+/// fn exchange<'id>(a: &mut GraphicsDevice<'id>, b: &mut GraphicsDevice<'id>,
+///     window: &mut ClaimedWindow<'_, 'id>, image: GpuTextureId) -> Result<(), Error> {
+///     let _ = GpuDevice::frame(a, |fa| {
+///         PresentDevice::frame_and_present(b, window, image, |fb| {
+///             std::mem::swap(fa, fb);
+///             Ok(())
+///         })??;
+///         Ok(())
+///     })?;
+///     Ok(())
+/// }
+/// ```
 pub struct ClaimedWindow<'a, 'id> {
     window: &'a mut Window,
     device: Rc<Device>,
+    identity: super::DeviceId,
     #[cfg(target_os = "android")]
     startup: Startup,
     _brand: super::Brand<'id>,
+}
+
+impl pipit_gpu::PresentTarget for ClaimedWindow<'_, '_> {
+    fn device_id(&self) -> pipit_gpu::DeviceId {
+        self.identity.clone().into()
+    }
 }
 
 impl<'id> GraphicsDevice<'id> {
@@ -30,6 +54,7 @@ impl<'id> GraphicsDevice<'id> {
         let mut claimed = ClaimedWindow {
             window,
             device,
+            identity: self.identity(),
             #[cfg(target_os = "android")]
             startup: Startup::Waiting,
             _brand: self.brand,
@@ -48,7 +73,7 @@ impl<'id> GraphicsDevice<'id> {
         // SAFETY: active claim, main thread; never query a clean window.
         let visible = source.is_some() && unsafe { ffi::pipit_visible(window) };
         self.queue.present(source.is_some(), visible, |cmd| {
-            let src = source.expect("dirty frame");
+            let src = source.ok_or(Error::Graphics("missing presentation source"))?;
             if !src.blend_ready() {
                 return Err(Error::Graphics("expected initialized color target"));
             }
@@ -124,6 +149,7 @@ impl<'id> GraphicsDevice<'id> {
         claimed: &mut ClaimedWindow<'_, 'id>,
         id: super::GpuTextureId,
     ) -> Result<PresentOutcome, Error> {
+        claimed.identity.check(self)?;
         let src = self.resources.present_source(id)?;
         let window = claimed.window.raw();
         // SAFETY: main-thread window with a live, exclusive claim.
@@ -159,8 +185,19 @@ impl<'id> GraphicsDevice<'id> {
         id: super::GpuTextureId,
         record: impl FnOnce(&mut super::Frame<'_, 'id>) -> Result<(), Error>,
     ) -> Result<Result<bool, Error>, Error> {
-        let mut frame = self.begin_frame()?;
-        record(&mut frame)?;
+        self.record_and_present(claimed, id, |frame| record(&mut frame.inner))
+    }
+
+    pub(super) fn record_and_present<'f>(
+        &'f mut self,
+        claimed: &mut ClaimedWindow<'_, 'id>,
+        id: super::GpuTextureId,
+        record: impl for<'tx> FnOnce(
+            &mut super::traits::TransactionFrame<'f, 'id, 'tx>,
+        ) -> Result<(), Error>,
+    ) -> Result<Result<bool, Error>, Error> {
+        claimed.identity.check(self)?;
+        let mut frame = self.begin_frame()?.record(record)?;
         frame.end_pass();
         let src = frame.resources.present_source(id)?;
         // SAFETY: the window is exclusively claimed on this thread.

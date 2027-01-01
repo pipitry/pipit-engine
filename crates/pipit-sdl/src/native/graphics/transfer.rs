@@ -1,12 +1,13 @@
+use super::traits::TransactionFrame;
 use super::{
-    Brand, Buffer, Device, GpuBufferId, GpuTextureId, GraphicsDevice, Texture2D, ffi,
+    Brand, Buffer, GpuBufferId, GpuTextureId, GraphicsDevice, NativeBackend, Texture2D, ffi,
     table::Resources,
 };
 use crate::graphics::{Rect, queue::Transaction};
 use crate::native::Mapping;
 use crate::sdl::success;
 use crate::{BufferRange, Error, Receipt};
-use std::rc::Rc;
+use pipit_gpu::backend::region_bytes;
 
 /// Commands are submitted only if the callback and every operation succeeded.
 ///
@@ -27,7 +28,7 @@ pub struct Frame<'a, 'id> {
     // Drop the pass before cancelling the transaction, also on unwind.
     pub(super) active: Option<super::custom::OpenPass>,
     pub(super) copy: Option<Copy>,
-    pub(super) tx: Transaction<'a, Rc<Device>>,
+    pub(super) tx: Transaction<'a, NativeBackend>,
     pub(super) brand: Brand<'id>,
 }
 
@@ -45,8 +46,14 @@ impl<'id> GraphicsDevice<'id> {
         &mut self,
         record: impl FnOnce(&mut Frame<'_, 'id>) -> Result<(), Error>,
     ) -> Result<Receipt, Error> {
-        let mut frame = self.begin_frame()?;
-        record(&mut frame)?;
+        self.record_frame(|frame| record(&mut frame.inner))
+    }
+
+    pub(super) fn record_frame<'f>(
+        &'f mut self,
+        record: impl for<'tx> FnOnce(&mut TransactionFrame<'f, 'id, 'tx>) -> Result<(), Error>,
+    ) -> Result<Receipt, Error> {
+        let mut frame = self.begin_frame()?.record(record)?;
         frame.end_pass();
         frame.tx.submit()
     }
@@ -124,7 +131,7 @@ impl CopyTarget {
         success(ok, "encode GPU copy")
     }
 
-    fn upload(self, tx: &mut Transaction<'_, Rc<Device>>, data: &[u8]) -> Result<(), Error> {
+    fn upload(self, tx: &mut Transaction<'_, NativeBackend>, data: &[u8]) -> Result<(), Error> {
         let bytes = data.len() as u32;
         tx.upload(bytes, |cmd, set, start| {
             let upload = set.upload()?;
@@ -229,7 +236,7 @@ impl<'id> Frame<'_, 'id> {
 }
 
 fn finish_image(
-    tx: &mut Transaction<'_, Rc<Device>>,
+    tx: &mut Transaction<'_, NativeBackend>,
     image: &super::table::Surface,
 ) -> Result<(), Error> {
     if image.desc.usage == super::TextureUsage::Mipmapped {
@@ -244,7 +251,7 @@ fn finish_image(
 }
 
 fn upload_stream(
-    tx: &mut Transaction<'_, Rc<Device>>,
+    tx: &mut Transaction<'_, NativeBackend>,
     buffer: &Buffer<'_>,
     offset: u32,
     data: &[u8],
@@ -255,7 +262,7 @@ fn upload_stream(
     Ok(())
 }
 
-use crate::graphics::{ReadbackId, TextureDesc, TextureFormat, state::Contents};
+use crate::graphics::{ReadbackId, TextureFormat, state::Contents};
 use std::cell::Cell;
 
 pub(super) struct Download {
@@ -278,25 +285,35 @@ impl GraphicsDevice<'_> {
         if !(1..=1 << 30).contains(&bytes) {
             return Err(Error::InvalidLimits);
         }
-        self.resources
-            .downloads
-            .insert(Download {
-                staging: self.queue.backend.staging(bytes, true)?,
-                bytes,
-                serial: Cell::new(0),
-                committed: Contents::default(),
-            })
-            .map(ReadbackId)
+        self.resources.downloads.insert_readback(Download {
+            staging: self.queue.backend.staging(bytes, true)?,
+            bytes,
+            serial: Cell::new(0),
+            committed: Contents::default(),
+        })
     }
 
     pub fn release_readback(&mut self, id: ReadbackId) -> Result<(), Error> {
-        self.resources.downloads.release(id.0)
+        self.resources.downloads.release(id.key())
     }
 
     /// Nonblocking. Failed or rolled back transactions never expose staging data.
     pub fn map_readback(&mut self, id: ReadbackId, dst: &mut [u8]) -> Result<bool, Error> {
-        let done = self.completed(false)?;
-        let slot = self.resources.downloads.get_mut(id.0)?;
+        self.map_slot(id, dst, false)
+    }
+
+    /// SDL mapping is synchronous once the submission fence has retired.
+    pub fn map_readback_wait(&mut self, id: ReadbackId, dst: &mut [u8]) -> Result<(), Error> {
+        if self.map_slot(id, dst, true)? {
+            Ok(())
+        } else {
+            Err(Error::Graphics("missing readback fence"))
+        }
+    }
+
+    fn map_slot(&mut self, id: ReadbackId, dst: &mut [u8], wait: bool) -> Result<bool, Error> {
+        let done = self.completed(wait)?;
+        let slot = self.resources.downloads.get_mut(id.key())?;
         slot.committed.value()?;
         if slot.bytes as usize != dst.len() {
             return Err(Error::Graphics("wrong download length"));
@@ -324,31 +341,6 @@ impl GraphicsDevice<'_> {
             format != TextureFormat::Depth32Float
         }
     }
-}
-
-fn region_bytes(desc: TextureDesc, rect: Rect) -> Result<u32, Error> {
-    rect.validate(desc.size)?;
-    if rect != Rect::full(desc.size)
-        && !matches!(
-            desc.format,
-            TextureFormat::R8Unorm | TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb
-        )
-    {
-        return Err(Error::Graphics(
-            "compressed copies require the full texture",
-        ));
-    }
-    TextureDesc {
-        size: [rect.width, rect.height],
-        // The transfer covers level zero, even for a one-pixel patch.
-        usage: if desc.usage == super::TextureUsage::Mipmapped {
-            super::TextureUsage::Sampled
-        } else {
-            desc.usage
-        },
-        ..desc
-    }
-    .transfer_bytes()
 }
 
 impl Frame<'_, '_> {
@@ -383,7 +375,7 @@ impl Frame<'_, '_> {
             let image = self.resources.textures.get(id.key())?;
             image.contents.value()?;
             let bytes = region_bytes(image.desc, rect)?;
-            let slot = self.resources.downloads.get(dst.0)?;
+            let slot = self.resources.downloads.get(dst.key())?;
             CopyTarget::Image(image.handle.raw(), rect).download(tx, slot, bytes)
         })
     }
@@ -393,7 +385,7 @@ impl Frame<'_, '_> {
         self.tx.step(|tx| {
             let buffer = self.resources.buffer(range)?;
             buffer.stream.contents.value()?;
-            let slot = self.resources.downloads.get(dst.0)?;
+            let slot = self.resources.downloads.get(dst.key())?;
             CopyTarget::Buffer(buffer.handle.raw(), range.offset).download(tx, slot, range.bytes)
         })
     }
@@ -402,7 +394,7 @@ impl Frame<'_, '_> {
 impl CopyTarget {
     fn download(
         self,
-        tx: &mut Transaction<'_, Rc<Device>>,
+        tx: &mut Transaction<'_, NativeBackend>,
         slot: &Download,
         bytes: u32,
     ) -> Result<(), Error> {

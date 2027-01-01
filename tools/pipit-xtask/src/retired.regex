@@ -1,1 +1,1 @@
-^(bevy|wgpu|naga|winit|rodio|cpal|symphonia|kira|accesskit|gilrs|cosmic-text|parley|vello|ash|glow|glutin|khronos-egl|smithay|wayland|x11rb|x11|xkbcommon|raw-window-handle|alsa|coreaudio|gpu-alloc|gpu-descriptor|spirv|wesl|encase|fontdb|swash|skrifa|glutin-winit|metal|objc2-metal)($|[-_])
+^(bevy|wgpu|winit|rodio|cpal|symphonia|kira|accesskit|gilrs|cosmic-text|parley|vello|ash|glow|glutin|khronos-egl|smithay|wayland|x11rb|x11|xkbcommon|raw[-_]window[-_]handle|alsa|coreaudio|gpu-alloc|gpu-descriptor|wesl|encase|fontdb|swash|skrifa|glutin-winit|metal|objc2-metal)($|[-_])

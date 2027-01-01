@@ -1,7 +1,8 @@
 use super::*;
+use pipit_ui::gpu::Submitter;
 
 pub fn fractional(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
     image: GpuTextureId,

@@ -85,6 +85,9 @@ fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> bool {
     if dep.starts_with("pipit-") && !arch::pipit(dep) && !arch::tool(dep) {
         return true;
     }
+    if name == "pipit-wgpu" {
+        return false;
+    }
     if let Some(bad) = platform::forbidden(name, flags, dep, enabled)
         .or_else(|| standalone::forbidden(name, flags, dep, enabled))
     {
@@ -92,7 +95,7 @@ fn forbidden(name: &str, flags: &str, dep: &str, enabled: &str) -> bool {
     }
     let has = |flag: &str| enabled.split([',', ' ']).any(|x| x == flag);
     if dep == "pipit-shaderc"
-        || dep == "pipit-pshd" && has("encode")
+        || dep == "pipit-pshd" && (has("encode") || has("portable"))
         || dep == "pipit-sdl" && ["audio", "window", "gpu"].into_iter().any(has)
     {
         return true;
@@ -129,6 +132,15 @@ pub fn audit<'a>(
     tree: &'a str,
     forbidden: impl Fn(&str, &str) -> bool,
 ) -> Result<BTreeSet<&'a str>> {
+    audit_selection(name, target, tree, false, forbidden)
+}
+fn audit_selection<'a>(
+    name: &str,
+    target: &str,
+    tree: &'a str,
+    alternate: bool,
+    forbidden: impl Fn(&str, &str) -> bool,
+) -> Result<BTreeSet<&'a str>> {
     let mut packages = BTreeSet::new();
     for row in tree.lines().filter(|r| !r.trim().is_empty()) {
         let (pkg, enabled) = row.split_once('|').context("malformed tree row")?;
@@ -137,6 +149,21 @@ pub fn audit<'a>(
             .next()
             .context("missing dependency")?;
         let has = |flag: &str| enabled.split([',', ' ']).any(|s| s == flag);
+        let version = pkg
+            .split_whitespace()
+            .nth(1)
+            .and_then(|v| v.strip_prefix('v'));
+        let authorized = if alternate
+            && (graphics::restricted(dep)
+                || shader::restricted(dep)
+                || matches!(dep, "pipit-wgpu" | "hashbrown" | "foldhash"))
+        {
+            graphics::row("pipit-wgpu", dep, version, enabled) == Some(true)
+        } else {
+            graphics::row(name, dep, version, enabled)
+                .or_else(|| shader::row(name, dep, version, enabled))
+                .unwrap_or_else(|| !banned(dep))
+        };
         packages.insert(dep);
         let mobile = matches!(target, ANDROID | IOS);
         ensure!(
@@ -144,7 +171,12 @@ pub fn audit<'a>(
                 .split([',', ' '])
                 .any(|f| crate::retirement::obsolete(dep, f) && dep.starts_with("pipit"))
                 && !forbidden(dep, enabled)
-                && !banned(dep)
+                && authorized
+                && (name == shader::COMPILER || dep != shader::COMPILER)
+                && (dep != "pipit-pshd"
+                    || matches!(name, "pipit-pshd" | "pipit-wgpu" | shader::COMPILER)
+                    || alternate && standalone::exact(enabled, "portable")
+                    || !(has("encode") || has("portable")))
                 && !(mobile && listed("x11-dl wayland-client", dep)),
             "unexpected {row}"
         );
@@ -157,7 +189,8 @@ pub fn audit<'a>(
 }
 
 pub fn validate(name: &str, flags: &str, target: &str, tree: &str) -> Result<()> {
-    let packages = audit(name, target, tree, |dep, enabled| {
+    let alternate = name == "pipit-full" && (wants(flags, "wgpu") || wants(flags, "wgpu-native"));
+    let packages = audit_selection(name, target, tree, alternate, |dep, enabled| {
         forbidden(name, flags, dep, enabled) || listed("cpal alsa alsa-sys", dep)
     })?;
     platform::required(name, flags, &packages)?;
@@ -261,6 +294,9 @@ pub(crate) fn native(root: &Path, denied: &[&str]) -> Result<()> {
 pub fn check_headless_tests(root: &Path, name: &str, flags: &str, denied: &[&str]) -> Result<()> {
     let tests = resolved(root, name, flags, "all", true)?;
     reject_tokens(&tests, denied)?;
+    audit(name, "all", &tests, |dep, flags| {
+        dep == "pipit-pshd" && !standalone::exact(flags, "")
+    })?;
     headless_budget(&tests)
 }
 fn headless_budget(tests: &str) -> Result<()> {
@@ -293,7 +329,7 @@ mod tests {
     use super::*;
     #[test]
     fn closure_rejects_feature_unification() {
-        let headless = "pipit-engine v0|default\npipit-2d v0|\npipit-core v0|\npipit-headless v0|\npipit-ecs v0|\npipit-pshd v0|\npipit-sdl v0|";
+        let headless = "pipit-engine v0|default\npipit-2d v0|\npipit-core v0|\npipit-headless v0|\npipit-ecs v0|\npipit-pshd v0|\npipit-gpu v0|\npipit-sdl v0|";
         validate("pipit-engine", "default", "", headless).unwrap();
         for dep in [
             "wgpu",

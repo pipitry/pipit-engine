@@ -139,9 +139,11 @@ pub fn banned(n: &str) -> bool {
 // Transitive lower layers, not a mirror of actual manifest dependencies.
 fn lower(owner: &str) -> &'static str {
     match owner {
-        "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl",
-        "pipit-2d" => "pipit-core pipit-sdl",
-        "pipit-sdl" | "pipit-shaderc" => "pipit-pshd",
+        "pipit-full" => "pipit-core pipit-headless pipit-pshd pipit-sdl pipit-gpu pipit-wgpu",
+        "pipit-2d" => "pipit-core pipit-sdl pipit-gpu",
+        "pipit-gpu" | "pipit-shaderc" => "pipit-pshd",
+        "pipit-wgpu" => "pipit-gpu pipit-pshd",
+        "pipit-sdl" => "pipit-gpu pipit-pshd",
         "pipit-window" => "pipit-sdl",
         "pipit-headless" => "pipit-core pipit-ecs",
 
@@ -193,8 +195,18 @@ impl Dep {
 fn common_edge(p: &Package, d: &Dep) -> bool {
     !extensions::host_token(&d.name)
         && !extensions::host_token(d.alias())
-        && !banned(&d.name)
-        && !d.forwarded(p).any(|(_, f)| banned(f))
+        && (!banned(&d.name) || shader::edge(p, d) || graphics::edge(p, d))
+        && (d.name != "pipit-pshd"
+            || !(d.enables(p, "encode") || d.enables(p, "portable"))
+            || shader::edge(p, d)
+            || graphics::edge(p, d))
+        && !d.forwarded(p).any(|(gate, f)| {
+            banned(f)
+                && !(p.name == "pipit-engine"
+                    && d.name == "pipit-full"
+                    && gate == f
+                    && matches!(f, "wgpu" | "wgpu-native"))
+        })
 }
 
 pub fn edge(p: &Package, d: &Dep) -> bool {
@@ -203,14 +215,21 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
         return common_edge(p, d) && facade::edge(p, d);
     }
     if !common_edge(p, d)
-        || !transition::valid(p, d)
+        || p.name != "pipit-wgpu" && !transition::valid(p, d)
         || (d.path.is_some() || n == "pipit" || n.starts_with("pipit-")) && !allowed(o, n)
     {
         return false;
     }
     match o {
+        "pipit-full" if n == "pipit-wgpu" => {
+            return transition::optional_graphics(p, d, "wgpu", "wgpu-native");
+        }
+        "pipit-full" if n == "pipit-gpu" => {
+            return transition::optional_graphics(p, d, "gpu", "wgpu");
+        }
         "pipit-full" => {
             return d.kind.is_none()
+                && d.target.is_none()
                 && !d.optional
                 && listed(lower(o), n)
                 && !d.uses_default_features
@@ -221,18 +240,24 @@ pub fn edge(p: &Package, d: &Dep) -> bool {
                 && d.isolated(p, "sdl")
                 && !d.uses_default_features
                 && d.target.is_none()
-                && p.features["sdl"].len() == 1
+                && p.features["sdl"].len() == 2
+                && p.features["sdl"].iter().any(|f| f == "gpu")
                 && d.features.len() == 2
                 && ["gpu", "window"]
                     .iter()
                     .all(|f| d.features.iter().any(|s| s == f))
                 && d.forwarded(p).next().is_none();
         }
+        "pipit-2d" if n == "pipit-gpu" => return transition::optional_graphics(p, d, "gpu", "sdl"),
         "pipit-2d" if n == "pipit-pshd" => return false,
         "pipit-pshd" => return false,
-        "pipit-shaderc" => return d.kind.is_none() && listed("pipit-pshd serde_json", n),
+        "pipit-gpu" => return n == "pipit-pshd" && transition::contract_edge(p, d),
+        "pipit-wgpu" => return graphics::edge(p, d),
+        "pipit-shaderc" => return shader::edge(p, d) || d.kind.is_none() && n == "serde_json",
         "pipit-sdl" => {
             return match n {
+                graphics::RWH => graphics::edge(p, d),
+                "pipit-gpu" => transition::contract_edge(p, d),
                 "pipit-pshd" => {
                     d.kind.is_none()
                         && !d.optional
@@ -300,7 +325,10 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
     };
     for (path, src) in files.iter().filter(|(p, _)| repo::engine_path(p)) {
         ensure!(clean(path) && clean(src), "forbidden token in {path}");
-        if path.starts_with("crates/pipit-ecs/") || path.starts_with("crates/pipit-headless/") {
+        if path.starts_with("crates/pipit-ecs/")
+            || path.starts_with("crates/pipit-headless/")
+            || path.starts_with("crates/pipit-gpu/")
+        {
             ensure!(
                 !src.to_ascii_lowercase().contains("bevy_"),
                 "{path}: framework reference"
@@ -323,6 +351,7 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                 | "pipit-full"
                 | "pipit-headless"
                 | "pipit-pshd"
+                | "pipit-gpu"
                 | "pipit-shaderc"
                 | "pipit-window"
         ) {
@@ -332,6 +361,15 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                     .all(|t| !t.kind.iter().any(|k| k == "custom-build")),
                 "{}: native build script",
                 p.name
+            );
+        }
+        if p.name == "pipit-full" {
+            transition::full_inventory(p)?;
+        }
+        if p.name == "pipit-gpu" {
+            ensure!(
+                p.dependencies.len() == 1 && p.features.len() == 1,
+                "pipit-gpu: expected just the shader model and empty defaults"
             );
         }
         if pipit(&p.name) {
@@ -366,7 +404,9 @@ pub fn isolation(files: &Files, g: &Graph, denied: &[&str]) -> Result<()> {
                         .into_iter()
                         .flatten()
                         .all(|s| clean(s))
-                    && d.features.iter().all(|s| clean(s) && !banned(s))
+                    && d.features
+                        .iter()
+                        .all(|s| clean(s) && (!banned(s) || graphics::edge(p, d)))
                     && edge(p, d),
                 "forbidden dependency {} -> {}",
                 p.name,
@@ -408,20 +448,97 @@ pub fn check(
     Ok(roots)
 }
 pub fn check_tables(path: &str, t: &toml::Value) -> Result<()> {
+    if path == "crates/pipit-wgpu/Cargo.toml" {
+        let deps = t
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .context("missing wgpu dependencies")?;
+        for (alias, spec) in deps {
+            ensure!(
+                spec.get("package").is_none(),
+                "wgpu dependency rename: {alias}"
+            );
+            ensure!(
+                spec.get("optional").is_none(),
+                "optional wgpu dependency: {alias}"
+            );
+            if alias == "wgpu"
+                && let Some(flags) = spec.get("features")
+            {
+                let flag = flags
+                    .as_array()
+                    .and_then(|v| v.first())
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or("invalid list");
+                bail!("wgpu features must be inherited: {flag}");
+            }
+        }
+        ensure!(
+            deps.len() == 6
+                && [
+                    graphics::RWH,
+                    "wgpu",
+                    "pollster",
+                    "naga",
+                    "pipit-gpu",
+                    "pipit-pshd"
+                ]
+                .iter()
+                .all(|name| deps.contains_key(*name))
+                && ["target", "dev-dependencies", "build-dependencies"]
+                    .iter()
+                    .all(|key| t.get(key).is_none()),
+            "wgpu requires exactly its six owned normal dependencies"
+        );
+    }
+    if path == "crates/pipit-gpu/Cargo.toml" {
+        let deps = t
+            .get("dependencies")
+            .and_then(toml::Value::as_table)
+            .context("missing contract dependency")?;
+        ensure!(
+            deps.len() == 1
+                && deps
+                    .get("pipit-pshd")
+                    .and_then(toml::Value::as_table)
+                    .is_some_and(|spec| spec.len() == 1
+                        && spec.get("workspace").and_then(toml::Value::as_bool) == Some(true))
+                && ["target", "dev-dependencies", "build-dependencies"]
+                    .iter()
+                    .all(|k| t.get(k).is_none()),
+            "{path}: only the workspace shader reader is permitted"
+        );
+    }
     tables_with(path, t, banned)
 }
 pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Result<()> {
+    if path == "crates/pipit-sdl/Cargo.toml" {
+        graphics::sdl_features(t)?;
+    }
+    let mut readers = BTreeSet::from(["pipit-pshd"]);
+    shader::reader_aliases(t, &mut readers);
     if let Some(features) = t.get("features").and_then(toml::Value::as_table) {
         for entry in features
             .values()
             .filter_map(toml::Value::as_array)
             .flatten()
         {
-            if let Some((_, flag)) = entry.as_str().and_then(|s| s.split_once('/')) {
-                ensure!(!banned(flag), "{path}: forbidden forwarded feature {flag}");
+            if let Some((dep, flag)) = entry.as_str().and_then(|s| s.split_once('/')) {
+                ensure!(
+                    (!banned(flag)
+                        || path == "crates/pipit-engine/Cargo.toml"
+                            && dep == "pipit-full?"
+                            && matches!(flag, "wgpu" | "wgpu-native"))
+                        && !(readers.contains(dep.trim_end_matches('?'))
+                            && matches!(flag, "encode" | "portable")),
+                    "{path}: forbidden forwarded feature {flag}"
+                );
             }
         }
     }
+    tables(path, t, banned, "package")
+}
+fn tables(path: &str, t: &toml::Value, banned: fn(&str) -> bool, table: &str) -> Result<()> {
     for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(deps) = t.get(key).and_then(toml::Value::as_table) {
             for (alias, spec) in deps {
@@ -429,11 +546,22 @@ pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Res
                     .get("package")
                     .and_then(toml::Value::as_str)
                     .unwrap_or(alias);
-                ensure!(!banned(name), "{path}: forbidden {name}");
+                if name == alias
+                    && (shader::declaration(path, table, key, name, spec)
+                        || graphics::declaration(path, table, key, name, spec))
+                {
+                    continue;
+                }
+                ensure!(
+                    !banned(name) && !shader::restricted(name) && name != "pipit-shaderc",
+                    "{path}: forbidden {name}"
+                );
                 if let Some(flags) = spec.get("features").and_then(toml::Value::as_array) {
                     for flag in flags.iter().filter_map(toml::Value::as_str) {
                         ensure!(
-                            !banned(flag) && !(name == "wgpu" && flag == "gles"),
+                            !banned(flag)
+                                && !(name == "wgpu" && flag == "gles")
+                                && !(name == "pipit-pshd" && matches!(flag, "encode" | "portable")),
                             "{path}: forbidden feature {flag}"
                         );
                     }
@@ -442,11 +570,11 @@ pub fn tables_with(path: &str, t: &toml::Value, banned: fn(&str) -> bool) -> Res
         }
     }
     if let Some(ws) = t.get("workspace") {
-        tables_with(path, ws, banned)?;
+        tables(path, ws, banned, "workspace")?;
     }
     if let Some(targets) = t.get("target").and_then(toml::Value::as_table) {
         for cfg in targets.values() {
-            tables_with(path, cfg, banned)?;
+            tables(path, cfg, banned, "target")?;
         }
     }
     Ok(())

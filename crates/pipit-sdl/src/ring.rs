@@ -7,13 +7,7 @@ use std::collections::VecDeque;
 #[cfg(test)]
 mod tests;
 
-/// Submission is not completion, a camera pass or presentation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[must_use]
-pub enum Receipt {
-    Idle,
-    OffscreenSubmitted,
-}
+use pipit_gpu::{Receipt, backend::TransferPool};
 
 /// Counts complete sets (one upload, one download and two storage buffers).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,45 +65,6 @@ impl Limits {
             elements,
             threads,
         })
-    }
-}
-
-pub(crate) struct TransferPool<B> {
-    free: Vec<B>,
-    pub(crate) allocated: usize,
-    pub(crate) reused: u64,
-    depth: usize,
-}
-
-impl<B> TransferPool<B> {
-    pub(crate) fn new(depth: usize) -> Self {
-        Self {
-            free: Vec::with_capacity(depth),
-            allocated: 0,
-            reused: 0,
-            depth,
-        }
-    }
-
-    pub(crate) fn recycle(&mut self, set: B) {
-        debug_assert!(self.free.len() < self.allocated);
-        self.free.push(set);
-    }
-
-    pub(crate) fn checkout(
-        &mut self,
-        allocate: impl FnOnce() -> Result<B, Error>,
-    ) -> Result<B, Error> {
-        if let Some(set) = self.free.pop() {
-            self.reused = self.reused.saturating_add(1);
-            return Ok(set);
-        }
-        if self.allocated == self.depth {
-            return Err(Error::Full);
-        }
-        let set = allocate()?;
-        self.allocated += 1;
-        Ok(set)
     }
 }
 
@@ -202,8 +157,9 @@ impl<D: Driver> FrameRing<D> {
     }
 
     fn recycle_reservation(&mut self) {
-        self.pool
-            .recycle(self.reserved.take().expect("owned reservation"));
+        if let Some(reserved) = self.reserved.take() {
+            self.pool.recycle(reserved);
+        }
     }
 
     pub(super) fn read(&mut self, wait: bool) -> Result<Option<Vec<Element>>, Error> {
@@ -218,7 +174,10 @@ impl<D: Driver> FrameRing<D> {
         // Neither a wait error nor a failed map loses the frame or its fence.
         let mut output = vec![Element::default(); front.elements];
         self.gpu.read(&mut front.buffers, &mut output)?;
-        let completed = self.queue.pop_front().expect("front still owned");
+        let completed = self
+            .queue
+            .pop_front()
+            .ok_or(Error::Graphics("missing completed frame"))?;
         self.pool.recycle(completed.buffers);
         Ok(Some(output))
     }
@@ -245,16 +204,27 @@ impl<D: Driver> Recording<'_, D> {
     fn submit(mut self) -> Result<Receipt, Error> {
         let ring = &mut *self.ring;
         ring.gpu.encode(
-            self.command.as_mut().expect("recording"),
-            ring.reserved.as_mut().expect("reserved"),
+            self.command
+                .as_mut()
+                .ok_or(Error::Graphics("missing command"))?,
+            ring.reserved
+                .as_mut()
+                .ok_or(Error::Graphics("missing reservation"))?,
             (self.elements * size_of::<Element>()) as u32,
             self.groups,
         )?;
         // Disarm Drop *before* calling SDL, not after seeing a valid fence.
-        let fence = ring.gpu.submit(self.command.take().expect("recording"))?;
+        let fence = ring.gpu.submit(
+            self.command
+                .take()
+                .ok_or(Error::Graphics("missing command"))?,
+        )?;
         ring.queue.push_back(Flight {
             fence,
-            buffers: ring.reserved.take().expect("reserved"),
+            buffers: ring
+                .reserved
+                .take()
+                .ok_or(Error::Graphics("missing reservation"))?,
             elements: self.elements,
         });
         ring.submitted = ring.submitted.saturating_add(1);

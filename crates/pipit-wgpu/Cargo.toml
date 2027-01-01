@@ -1,0 +1,31 @@
+[package]
+name = "pipit-wgpu"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97.1"
+description = "Graphics, compute and native window presentation for Pipit on wgpu adapters"
+license-file = "LICENSE"
+repository = "https://github.com/pipitry/pipit-engine"
+homepage = "https://github.com/pipitry/pipit-engine"
+publish = true
+readme = "README.md"
+exclude = ["/target/", "/.cache/", "**/*.log"]
+keywords = ["pipit", "graphics", "compute", "gpu"]
+categories = ["game-development", "graphics"]
+
+[package.metadata.docs.rs]
+no-default-features = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+raw-window-handle = { workspace = true }
+pipit-gpu.workspace = true
+pipit-pshd = { workspace = true, features = ["portable"] }
+wgpu.workspace = true
+naga = { workspace = true, features = ["spv-in", "wgsl-in"] }
+pollster.workspace = true

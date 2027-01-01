@@ -27,11 +27,10 @@ impl Offscreen {
         let kernel = &kernel.0;
         let threads = kernel.layout().workgroup()[0];
         let limits = Limits::new(frames, capacity, threads as usize)?;
-        let available = kernel
-            .shader
-            .payloads()
-            .iter()
-            .fold(0, |bits, p| bits | flag(p.format));
+        let available = FORMATS
+            .into_iter()
+            .filter(|&format| kernel.select(&[format]).is_ok())
+            .fold(0, |bits, format| bits | flag(format));
         let device = Device::open(available)?;
         let driver = device.driver()?;
         // SAFETY: the device is live. SDL flags are NOT PSHD discriminants.
@@ -39,7 +38,13 @@ impl Offscreen {
         let payload = kernel.select(&formats(supported))?;
         let pipeline = device.pipeline(payload, kernel.layout())?;
         Ok(Self {
-            ring: FrameRing::new(Gpu { pipeline, device }, limits),
+            ring: FrameRing::new(
+                Gpu {
+                    pipeline,
+                    device: NativeBackend(device),
+                },
+                limits,
+            ),
             driver,
             format: payload.format,
         })
@@ -90,6 +95,7 @@ fn flag(format: Format) -> u32 {
         Format::SpirV => 1 << 1,
         Format::Dxil => 1 << 3,
         Format::Msl => 1 << 4,
+        Format::Wgsl => 0,
     }
 }
 
@@ -108,6 +114,9 @@ struct Device {
 
 impl Device {
     fn open(available: u32) -> Result<Rc<Self>, Error> {
+        if available == 0 {
+            return Err(Error::Shader("no compatible GPU shader format"));
+        }
         let _video = Subsystem::video()?;
         // SAFETY: only formats actually shipped, no preferred driver or window.
         let raw = unsafe { ffi::pipit_gpu_device(available) };
@@ -245,7 +254,7 @@ impl<T> Drop for Owned<T> {
 
 struct Gpu {
     pipeline: Owned<ffi::Pipeline>,
-    device: Rc<Device>,
+    device: NativeBackend,
 }
 
 struct Buffers {
@@ -409,7 +418,17 @@ impl Transfers {
     }
 }
 
-impl Backend for Rc<Device> {
+// Local adapter: resource ownership remains shared with the original SDL device.
+struct NativeBackend(Rc<Device>);
+
+impl std::ops::Deref for NativeBackend {
+    type Target = Rc<Device>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Backend for NativeBackend {
     type Command = Command;
     type Fence = Owned<ffi::Fence>;
     type Set = Transfers;
@@ -471,6 +490,8 @@ mod tests {
     #[test]
     fn sdl_flags_ignore_private_dxbc_and_metallib() {
         assert!(formats(0b10_0101).is_empty());
+        assert_eq!(flag(Format::Wgsl), 0);
+        assert!(!FORMATS.contains(&Format::Wgsl));
         assert_eq!(formats(2), [Format::SpirV]);
         assert_eq!(formats(8), [Format::Dxil]);
         assert_eq!(formats(16), [Format::Msl]);

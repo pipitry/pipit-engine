@@ -17,6 +17,7 @@ publish = false
 name = "ui-metal"
 path = "../../extensions/pipit-ui/tests/metal/host.rs"
 [dependencies]
+pipit-gpu = { path = "../../crates/pipit-gpu" }
 pipit-ui = { path = "../../extensions/pipit-ui", features = ["sdl", "ttf"] }
 pipit-sdl = { path = "../../crates/pipit-sdl", features = ["gpu"] }
 pipit-pshd = { path = "../../crates/pipit-pshd" }

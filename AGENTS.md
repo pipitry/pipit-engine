@@ -14,13 +14,16 @@ instructions below apply only to maintainers and release automation.
 
 ## Boundaries
 
-- Ten core crates live under crates/. No extension, facade or application edges,
+- The 12 core crates live under crates/. No extension, facade or application edges,
   including dev, build, renamed, target-specific or dormant dependencies.
 - Extensions live under extensions/. Helpers name their family. Every cross-family
   edge needs an exact requires_extensions entry on its owner. Both the package DAG
   and the family DAG must be acyclic. Do not depend on hosts or the umbrella.
 - pipit-engine is the only facade. Keep default = [], exports feature-gated,
   SDL forwarding explicit and the default dependency tree free of extensions.
+- Generic submitters may depend on pipit-gpu but not either driver under gpu.
+  Keep SDL compatibility opt-in. wgpu-native must not enable pipit-sdl/gpu;
+  check each consumer in isolation, not just the unified workspace.
 - The dependency auditor compiles the same arch_contract.rs as Kani. Change the
   model, proofs, negative tests and resolved closure matrix together. Run
   cargo kani -p pipit-core --harness arch_contract after contract changes.
@@ -33,7 +36,9 @@ instructions below apply only to maintainers and release automation.
 
 Use conventional commits and focused GitHub PRs. Run just check, just audit,
 just gate closure and just test (or the matching commands in CI). Report skipped platforms explicitly.
-Native checks need SDL3 and optionally SDL3_ttf. Keep all fixtures self-contained.
+Run just shader-matrix for shader changes and just gpu-parity on Apple Silicon
+for graphics changes. Keep generated shader packages under target/, never in Git.
+Native SDL checks need SDL3 and optionally SDL3_ttf. Keep all fixtures self-contained.
 Use Python 3.11+ and just package on a clean commit to inspect all release archives.
 Keep a single committed Cargo.lock. Each public crate inherits workspace.version,
 has a local README.md and a byte-identical MITNC-1.0 LICENSE, and declares

@@ -5,7 +5,7 @@ Part of [Pipit Engine](https://github.com/pipitry/pipit-engine) · [简体中文
 Use Pipit’s 2D engine from one dependency, starting with a simulation that needs no window.
 
 - Run a serial schedule at 60 Hz using timestamps from your host.
-- Prepare sprites on the CPU; opt into SDL3 for native rendering.
+- Prepare sprites on the CPU; choose SDL3 GPU or wgpu for native rendering.
 - Add only the UI, audio, scripting or gameplay modules your game uses.
 
 ## Cargo.toml
@@ -22,7 +22,10 @@ pipit-engine = "0.1"
 | `default` | `[]` — `pipit_core`, `headless`, `pipit_2d` and `sdl` models; no extensions or native linking. |
 | `full-core` | Enables `flow`, `ecs`, `window`, `playback`, `pshd` and `full`. |
 | `full-extensions` | Enables `ui`, `audio`, `physics`, `particles`, `save`, `addressables`, `quickjs` and `mod`. |
-| `native` | Enables `pipit-sdl/full` and `pipit-2d/sdl`; forwards SDL support to `window`, `full`, `ui`, `audio` and `particles` only if selected. |
+| `gpu` | Exports `pipit_gpu` and enables the generic 2D submitter, plus GPU APIs in selected `ui`, `particles` and `full` modules. No driver. |
+| `wgpu` | Adds `pipit_wgpu` for native rendering and compute. No SDL linking. |
+| `wgpu-native` | Adds SDL window and audio to `wgpu`, not SDL GPU. Forwards to selected `window`, `audio` and `full` modules. |
+| `native` | Enables `gpu`, `pipit-sdl/full` and `pipit-2d/sdl`; forwards SDL support to `window`, `full`, `ui`, `audio` and `particles` only if selected. |
 | `flow` | Typed flows and event routing. |
 | `ecs` | Direct `ecs` re-export (also available via `headless::ecs`). |
 | `window` | Window state and input policy. |
@@ -40,6 +43,8 @@ pipit-engine = "0.1"
 | `ui-sdl` | `ui` plus SDL GPU submission. |
 | `audio-sdl` | `audio` plus SDL audio output. |
 | `particles-sdl` | `particles` plus SDL GPU rendering. |
+
+Use `native,wgpu` for both graphics backends in one binary. `wgpu-native` alone does not select any extension. See [the window example](https://github.com/pipitry/pipit-engine/blob/main/crates/pipit-engine/examples/wgpu_window.rs).
 
 ## Count three ticks in 50 ms
 

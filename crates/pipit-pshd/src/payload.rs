@@ -10,6 +10,12 @@ pub(super) fn validate(
     match format {
         Format::SpirV => spirv(stage, entry, code),
         Format::Dxil => dxil(stage, code),
+        Format::Wgsl => {
+            if code.is_empty() || code.contains(&0) || str::from_utf8(code).is_err() {
+                return Err("expected nonempty UTF-8 WGSL without NUL");
+            }
+            Ok(())
+        }
         Format::Msl => {
             let source = std::ffi::CStr::from_bytes_with_nul(code)
                 .map_err(|_| "invalid MSL terminator")?

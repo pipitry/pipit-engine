@@ -9,12 +9,12 @@
 
 ## Pipit 是什么？
 
-Pipit 是一款轻量的 Rust 2D 游戏引擎。确定性模拟无需窗口即可运行；需要画面或声音时，宿主可接入 SDL3 GPU 和 Audio。Pipit 使用 Kani 对部分核心不变量以及核心、扩展和门面之间的依赖规则进行形式化验证。
+Pipit 是一款轻量的 Rust 2D 游戏引擎。确定性模拟无需窗口即可运行；需要画面或声音时，宿主可选 SDL3 GPU 或 wgpu，并独立接入 SDL 窗口与音频。Pipit 使用 Kani 对部分核心不变量以及核心、扩展和门面之间的依赖规则进行形式化验证。
 
 ## 主要特性
 
 - **由宿主控制时间。** 向 60 Hz 调度器传入时间戳，客户端、回放工具和无头测试可以共用同一套游戏逻辑。
-- **用 Rust 准备帧数据。** 精灵批处理、UI 裁剪和 PCM 混音都能脱离设备运行。着色器离线编译，设备提交由显式启用的 SDL3 接口负责。
+- **用 Rust 准备帧数据。** 精灵批处理、UI 裁剪和 PCM 混音都能脱离设备运行。着色器离线编译，两个图形后端使用相同的提交接口。
 - **声明式界面。** 组合模板、类 CSS 样式表、保留式控件与字形图集，构建游戏界面。
 - **按需选用扩展。** 定点物理、粒子和存档可独立接入。你也可以为 QuickJS 打包 ES 模块，并指定 Mod 可调用的服务。
 
@@ -24,7 +24,7 @@ Pipit 是一款轻量的 Rust 2D 游戏引擎。确定性模拟无需窗口即�
 
 ```mermaid
 flowchart LR
-    C["核心 · 10 个包"] --> E["扩展 · 10 个包"]
+    C["核心 · 12 个包"] --> E["扩展 · 10 个包"]
     E --> F["门面 · pipit-engine"]
     C --> F
     C -->|pipit-pshd| T["CLI · pipit-shaderc"]
@@ -37,6 +37,8 @@ flowchart LR
 | 核心 | [pipit-ecs](https://crates.io/crates/pipit-ecs) | 类型化组件表、世界与调度 |
 | 核心 | [pipit-headless](https://crates.io/crates/pipit-headless) | 固定步长执行器与唤醒时限 |
 | 核心 | [pipit-pshd](https://crates.io/crates/pipit-pshd) | 着色器包读取与校验 |
+| 核心 | [pipit-wgpu](https://crates.io/crates/pipit-wgpu) | 基于 wgpu 的离屏绘制、计算与窗口呈现 |
+| 核心 | [pipit-gpu](https://crates.io/crates/pipit-gpu) | 安全的跨后端图形与计算契约 |
 | 核心 | [pipit-sdl](https://crates.io/crates/pipit-sdl) | SDL3 图形、计算、窗口与音频流 |
 | 核心 | [pipit-window](https://crates.io/crates/pipit-window) | 输入快照、焦点与窗口策略 |
 | 核心 | [pipit-2d](https://crates.io/crates/pipit-2d) | 相机、变换与精灵批处理 |
@@ -96,7 +98,10 @@ fn main() {
 | `default` | `[]`：仅导出 `pipit_core`、`headless`、`pipit_2d` 和 `sdl` 数据模型，不引入扩展或链接 SDL。 |
 | `full-core` | 启用 `flow`、`ecs`、`window`、`playback`、`pshd` 和 `full`。 |
 | `full-extensions` | 启用 `ui`、`audio`、`physics`、`particles`、`save`、`addressables`、`quickjs` 和 `mod`。 |
-| `native` | 启用 `pipit-sdl/full` 和 `pipit-2d/sdl`；仅为已选的 `window`、`full`、`ui`、`audio`、`particles` 转发 SDL 支持。 |
+| `gpu` | 导出 `pipit_gpu` 和通用 2D 提交器，并向已选的 `ui`、`particles`、`full` 转发 GPU 特性，不选择驱动。 |
+| `wgpu` | 在 `gpu` 上增加 `pipit_wgpu`，离屏渲染与计算无需链接 SDL。 |
+| `wgpu-native` | 在 `wgpu` 上增加 SDL 窗口和音频，向已选的 `window`、`audio`、`full` 转发，不启用 SDL GPU。 |
+| `native` | 启用 `gpu`、`pipit-sdl/full` 和 `pipit-2d/sdl`；仅为已选的 `window`、`full`、`ui`、`audio`、`particles` 转发 SDL 支持。 |
 | `flow` | 类型化流程与事件分发。 |
 | `ecs` | 直接导出 `ecs`（默认也可用 `headless::ecs`）。 |
 | `window` | 窗口状态与输入策略。 |
@@ -119,7 +124,7 @@ fn main() {
 
 ## 原生依赖与本地环境
 
-默认构建不依赖 SDL。启用原生图形、窗口或音频时，需要 SDL3 头文件与库。仅 `pipit-ui/ttf` 还需要 SDL3_ttf。
+默认构建与 `wgpu` 离屏模式无需链接 SDL。`native` 和 [wgpu-native 窗口示例](crates/pipit-engine/examples/wgpu_window.rs) 需要 SDL3 头文件与库。`native,wgpu` 可同时编译两个图形后端。仅 `pipit-ui/ttf` 还需要 SDL3_ttf。
 
 从源码构建时，请安装 rustup 和 C/C++ 编译器，再运行 [`./scripts/setup.sh`](scripts/setup.sh) 或 [`./scripts/setup.ps1`](scripts/setup.ps1)。脚本使用仓库锁定的工具链。详见[原生环境配置](docs/native.md)和[开发指南索引](docs/README.md)。
 

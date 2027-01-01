@@ -11,13 +11,13 @@ English | [简体中文](https://github.com/pipitry/pipit-engine/blob/main/READM
 
 Pipit is a lightweight 2D game engine in Rust. Its deterministic simulation runs
 without a window. When you need graphics or sound, the same host can drive
-SDL3 GPU and Audio. Kani formally verifies selected core invariants and the
-dependency rules that separate the core, extensions and facade.
+SDL3 GPU or wgpu, with SDL windows and audio available independently.
+Kani formally verifies selected core invariants and the dependency rules that separate the core, extensions and facade.
 
 ## Key Highlights
 
 - **Control the clock.** Supply timestamps to a 60 Hz schedule. Run the same game logic in a client, a replay or a headless test.
-- **Prepare frames in Rust.** Batch sprites, clip UI and mix PCM without a device. Compile shaders offline and submit through explicit SDL3 bridges.
+- **Prepare frames in Rust.** Batch sprites, clip UI and mix PCM without a device. Compile shaders offline and submit through a shared graphics contract.
 - **Build a game UI.** Combine declarative templates, CSS-like styles, retained controls and a glyph atlas.
 - **Choose your extensions.** Add fixed-point physics, particles or saves independently. Package ES modules for QuickJS and control which services mods can use.
 
@@ -28,7 +28,7 @@ Core crates never depend on extensions. The CLI is an offline tool, not a runtim
 
 ```mermaid
 flowchart LR
-    C["Core · 10 crates"] --> E["Extensions · 10 crates"]
+    C["Core · 12 crates"] --> E["Extensions · 10 crates"]
     E --> F["Facade · pipit-engine"]
     C --> F
     C -->|pipit-pshd| T["CLI · pipit-shaderc"]
@@ -41,6 +41,8 @@ flowchart LR
 | Core | [pipit-ecs](https://crates.io/crates/pipit-ecs) | Typed component tables, worlds and schedules |
 | Core | [pipit-headless](https://crates.io/crates/pipit-headless) | Fixed-step runner and wake deadlines |
 | Core | [pipit-pshd](https://crates.io/crates/pipit-pshd) | Validated shader package reader |
+| Core | [pipit-wgpu](https://crates.io/crates/pipit-wgpu) | Offscreen graphics, compute and hosted presentation through wgpu |
+| Core | [pipit-gpu](https://crates.io/crates/pipit-gpu) | Safe graphics and compute contracts shared by backends |
 | Core | [pipit-sdl](https://crates.io/crates/pipit-sdl) | SDL3 GPU, compute, windows and audio streams |
 | Core | [pipit-window](https://crates.io/crates/pipit-window) | Input snapshots, focus and window policy |
 | Core | [pipit-2d](https://crates.io/crates/pipit-2d) | Cameras, transforms and sprite batches |
@@ -104,7 +106,10 @@ use the raw identifier `pipit_engine::r#mod`.
 | `default` | `[]` — `pipit_core`, `headless`, `pipit_2d` and `sdl` models; no extensions or native linking. |
 | `full-core` | Enables `flow`, `ecs`, `window`, `playback`, `pshd` and `full`. |
 | `full-extensions` | Enables `ui`, `audio`, `physics`, `particles`, `save`, `addressables`, `quickjs` and `mod`. |
-| `native` | Enables `pipit-sdl/full` and `pipit-2d/sdl`; forwards SDL support to `window`, `full`, `ui`, `audio` and `particles` only if selected. |
+| `gpu` | Exports `pipit_gpu` and enables the generic 2D submitter, plus GPU APIs in selected `ui`, `particles` and `full` modules. No driver. |
+| `wgpu` | Adds `pipit_wgpu` for native rendering and compute. No SDL linking. |
+| `wgpu-native` | Adds SDL window and audio to `wgpu`, not SDL GPU. Forwards to selected `window`, `audio` and `full` modules. |
+| `native` | Enables `gpu`, `pipit-sdl/full` and `pipit-2d/sdl`; forwards SDL support to `window`, `full`, `ui`, `audio` and `particles` only if selected. |
 | `flow` | Typed flows and event routing. |
 | `ecs` | Direct `ecs` re-export (also available via `headless::ecs`). |
 | `window` | Window state and input policy. |
@@ -128,8 +133,9 @@ For JavaScript execution, SQLite or SDL3_ttf, enable `pipit-quickjs/runtime`,
 
 ## Native Requirements & Local Setup
 
-The default build needs no SDL libraries. Install SDL3 headers and libraries for
-native GPU, window or audio features. Only `pipit-ui/ttf` also needs SDL3_ttf.
+The default build and offscreen `wgpu` need no SDL libraries. Install SDL3 for
+`native` or [the `wgpu-native` window example](crates/pipit-engine/examples/wgpu_window.rs).
+Select `native,wgpu` to compile both renderers. Only `pipit-ui/ttf` also needs SDL3_ttf.
 
 For a checkout, install rustup and a C/C++ compiler, then run
 [`./scripts/setup.sh`](scripts/setup.sh) or [`./scripts/setup.ps1`](scripts/setup.ps1).
