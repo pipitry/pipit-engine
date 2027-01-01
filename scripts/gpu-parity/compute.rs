@@ -84,13 +84,27 @@ fn sampled(
     let _ = d.frame(|f| {
         f.write_texture(sampled, &[255, 0, 0, 255, 0, 255, 0, 255])?;
         f.write_texture(factor, &[255; 256])?;
+        f.write_texture(pixels, &[17, 31, 63, 127].repeat(64))?;
         f.dispatch(
             p,
             &ComputeDispatch {
                 groups: [2; 3],
                 bindings: &bindings,
             },
-        )?;
+        )
+    })?;
+    let mut grid = [0; 256];
+    d.read_texture(pixels, &mut grid)?;
+    for (i, pixel) in grid.as_chunks::<4>().0.iter().enumerate() {
+        let expected = if i % 8 < 2 && i / 8 < 4 {
+            [255, 0, 0, 255]
+        } else {
+            [17, 31, 63, 127]
+        };
+        assert_eq!(*pixel, expected, "sampleGrid pixel {i}");
+    }
+    sample("sampleGrid pixels 2x4 and sentinel", &grid, 0);
+    let _ = d.frame(|f| {
         f.dispatch(
             t,
             &ComputeDispatch {

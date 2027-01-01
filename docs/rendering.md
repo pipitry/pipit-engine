@@ -83,6 +83,9 @@ Graphics allows two commands in flight. With `with_transfer_limits`, choose
 `1 ≤ baseline ≤ max_bytes ≤ 1 GiB`. Count 512-byte alignment between upload
 slices. Oversized writes use transient segments that retire with their fence;
 a single write is not split. `with` uses one fixed size for both limits.
+Reserved capture slots do not count against the upload or synchronous download
+limit. On wgpu, `DeviceConfig::staging` also caps physical upload bytes per flight
+and readback bytes per device, including row padding.
 
 If cancellation succeeds, recording errors roll back pending state. A failed
 cancel or missing fence instead makes encoded writes uncertain. Stop submitting,
@@ -116,11 +119,11 @@ or mismatched case fails the command. No display, font files or real audio neede
 | Cases | Pixel or byte contract |
 | --- | --- |
 | G01–G12 | RGBA8/R8 clears, Load, 256-byte and 6-byte readbacks exact. Six blends within one byte per channel; Add/Subtract use squared source alpha. |
-| G13–G32 | D32 reverse-Z, near/far clip, 4× resolve and stored attachments exact. 7×5 mip levels within one byte; BC7 and ASTC 4×4 exact. |
-| G33–G38 | Ordered 44/7, sampled compute and typed R8/RGBA8 writes byte-exact. |
-| G39–G48 | Camera spaces, encoded storage, asymmetric UVs, rotation, compressed edges, instancing and compute-to-draw capture exact. |
-| G49–G65 | UI shapes, shadows, gradient, glyphs and transformed clips within one byte. Canvas order, miters and fractional slices exact. |
-| G66–G73 | Particle blends and local ballistic curves within one byte; world ballistic motion exact. CPU geometry checked within 0.001. |
+| G13–G38 | D32 reverse-Z, near/far clip, 4× resolve and stored attachments exact. 7×5 gradient/checkerboard LODs 0–2 before and after a 3×1 patch: within one byte between backends and two of the linear CPU reference. BC7 and ASTC 4×4 exact. |
+| G39–G45 | Ordered 44/7, sampleGrid 2×4 output and surrounding sentinel, IDs, colors and typed R8/RGBA8 writes byte-exact. |
+| G46–G55 | Camera spaces, encoded storage, asymmetric UVs, rotation, compressed edges, instancing and compute-to-draw capture exact. |
+| G56–G72 | UI shapes, shadows, gradient, glyphs and transformed clips within one byte. Canvas order, miters and fractional slices exact. |
+| G73–G80 | Particle blends and local ballistic curves within one byte; world ballistic motion exact. CPU geometry checked within 0.001. |
 
 The [host source](../scripts/gpu-parity/main.rs) also exercises mixed legacy
 and WGSL packages on an Auto device and checks canonical shader evidence.

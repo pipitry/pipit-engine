@@ -15,6 +15,8 @@ uses that combination. The host owns the event loop.
 
 For `pipit-sdl`, set `SDL3_INCLUDE_DIR` to the directory containing `SDL3/SDL.h`
 and `SDL3_LIB_DIR` to the library directory. The bridge targets SDL 3.4.22 APIs.
+Android native surface leases require both headers and runtime SDL 3.4.22 or
+newer: a stale window property cannot safely be retained on older runtimes.
 For `pipit-ui/ttf` use `SDL3_DIR` and `SDL3_TTF_DIR` **prefixes** with `include`
 and `lib` subdirectories. The font bridge checks SDL3_ttf **3.2.2** headers and
 runtime. UI GPU support does not require the font library.

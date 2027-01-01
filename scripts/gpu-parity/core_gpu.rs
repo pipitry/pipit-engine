@@ -1,4 +1,6 @@
 use super::*;
+#[path = "../../crates/pipit-wgpu/tests/support/npot.rs"]
+mod npot;
 use TextureFormat::*;
 use TextureUsage::*;
 pub const SIZE: [u32; 2] = [8, 8];
@@ -255,23 +257,10 @@ fn textures(
 ) -> Result<(), Error> {
     let sampler = d.gpu_sampler(Filter::Linear, AddressMode::ClampToEdge)?;
     let pipe = d.custom_pipeline(program, Default::default())?;
+    for format in [Rgba8Unorm, Rgba8UnormSrgb] {
+        npot::exercise(d, program, pipe, target, sampler, format, sample)?;
+    }
     for (format, usage, size, block, levels, expected) in [
-        (
-            Rgba8Unorm,
-            Mipmapped,
-            [7, 5],
-            [128, 128, 128, 255].repeat(35),
-            3,
-            [128, 128, 128, 255],
-        ),
-        (
-            Rgba8UnormSrgb,
-            Mipmapped,
-            [7, 5],
-            [128, 128, 128, 255].repeat(35),
-            3,
-            [55, 55, 55, 255],
-        ),
         (
             Bc7Unorm,
             Sampled,

@@ -105,7 +105,7 @@ fn run(d: &mut impl GpuDevice, format: Format) -> Result<Vec<Sample>, Error> {
     particles::run(d)?;
     let _ = d.completed(true)?;
     let samples = SAMPLES.take();
-    assert_eq!(samples.len(), 73);
+    assert_eq!(samples.len(), 80);
     println!("{format:?} {:?}", d.stats());
     Ok(samples)
 }

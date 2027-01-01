@@ -1,5 +1,7 @@
 use pipit_wgpu::*;
 use pshd::{Format, Kind, Shader, Stage};
+#[path = "support/npot.rs"]
+mod npot;
 mod support;
 use support::*;
 
@@ -34,89 +36,7 @@ fn mipmap_npot_patch_srgb_and_bc7() -> Result {
         let p = d.custom_pipeline(&program, PipelineDesc::default())?;
         assert_eq!(d.custom_format(p)?, policy.formats()[0]);
         for format in [TextureFormat::Rgba8Unorm, TextureFormat::Rgba8UnormSrgb] {
-            let desc = TextureDesc {
-                size: [7, 5],
-                format,
-                usage: TextureUsage::Mipmapped,
-                samples: SampleCount::One,
-            };
-            let texture = d.gpu_texture(desc)?;
-            let data = [128, 128, 128, 255].repeat(35);
-            let _ = d.frame(|f| f.write_texture(texture, &data))?;
-            let mut base = vec![0; data.len()];
-            d.read_texture(texture, &mut base)?;
-            assert_eq!(base, data);
-            for level in 0..=2 {
-                let uniform = bytes(&[level as f32, 0., 0., 0.]);
-                let _ = d.frame(|f| {
-                    f.custom_pass(
-                        p,
-                        RenderTargets::new(target, LoadOp::Clear([0.; 4])),
-                        &CustomDrawPass {
-                            program: &program,
-                            vertex: &[],
-                            fragment: &[
-                                bind(
-                                    0,
-                                    Resource::Sampled {
-                                        texture: texture.key(),
-                                        sampler: sampler.key(),
-                                    },
-                                ),
-                                bind(0, Resource::Uniform(&uniform)),
-                            ],
-                            blend: Blend::Opaque,
-                            size: SIZE,
-                            draws: &[DrawStream::procedural(3, 1, Rect::full(SIZE))],
-                        },
-                    )
-                })?;
-                let value = if format == TextureFormat::Rgba8Unorm {
-                    128
-                } else {
-                    55
-                };
-                pixels(&mut d, target, |_, _| [value, value, value, 255])?;
-            }
-            let _ = d.frame(|f| {
-                f.patch_texture(texture, Rect::full(desc.size), &[255, 0, 0, 255].repeat(35))
-            })?;
-            let uniform = bytes(&[2., 0., 0., 0.]);
-            let draw = |f: &mut Frame<'_, '_>| {
-                f.custom_pass(
-                    p,
-                    RenderTargets::new(target, LoadOp::Clear([0.; 4])),
-                    &CustomDrawPass {
-                        program: &program,
-                        vertex: &[],
-                        fragment: &[
-                            bind(
-                                0,
-                                Resource::Sampled {
-                                    texture: texture.key(),
-                                    sampler: sampler.key(),
-                                },
-                            ),
-                            bind(0, Resource::Uniform(&uniform)),
-                        ],
-                        blend: Blend::Opaque,
-                        size: SIZE,
-                        draws: &[DrawStream::procedural(3, 1, Rect::full(SIZE))],
-                    },
-                )
-            };
-            let _ = d.frame(draw)?;
-            pixels(&mut d, target, |_, _| [255, 0, 0, 255])?;
-            assert!(
-                d.frame(|f| {
-                    f.patch_texture(texture, Rect::full(desc.size), &[0, 255, 0, 255].repeat(35))?;
-                    Err(Error::InvalidDispatch)
-                })
-                .is_err()
-            );
-            let _ = d.frame(draw)?;
-            pixels(&mut d, target, |_, _| [255, 0, 0, 255])?;
-            println!("{policy:?} {format:?} 7x5 mip levels 0..2, rebuild, rollback PASS");
+            npot::exercise(&mut d, &program, p, target, sampler, format, |_, _, _| {})?;
         }
         compressed(&mut d, &program, p, target, sampler, policy)?;
     }
