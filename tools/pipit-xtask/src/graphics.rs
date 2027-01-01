@@ -124,23 +124,14 @@ pub fn declaration(path: &str, table: &str, key: &str, name: &str, spec: &Value)
         return false;
     };
     if path == "Cargo.toml" && table == "workspace" {
+        let version = spec.get("version").and_then(Value::as_str);
+        if spec.get("default-features").and_then(Value::as_bool) != Some(false) {
+            return false;
+        }
         return match name {
-            "wgpu" => {
-                fields.len() == 3
-                    && spec["version"].as_str() == Some("=31.0.1")
-                    && spec["default-features"].as_bool() == Some(false)
-                    && array(spec, WGPU)
-            }
-            RWH => {
-                fields.len() == 2
-                    && spec.get("version").and_then(Value::as_str) == Some("0.6.2")
-                    && spec.get("default-features").and_then(Value::as_bool) == Some(false)
-            }
-            "pollster" => {
-                fields.len() == 2
-                    && spec["version"].as_str() == Some("1.0.3")
-                    && spec["default-features"].as_bool() == Some(false)
-            }
+            "wgpu" => fields.len() == 3 && version == Some("=31.0.1") && array(spec, WGPU),
+            RWH => fields.len() == 2 && version == Some("0.6.2"),
+            "pollster" => fields.len() == 2 && version == Some("1.0.3"),
             _ => false,
         };
     }
@@ -175,9 +166,12 @@ fn member(name: &str) -> bool {
 type Identity = (String, String, String);
 fn identity(p: &Value) -> Result<Identity> {
     Ok((
-        p["name"].as_str().context("missing lock name")?.into(),
-        p["version"]
-            .as_str()
+        p.get("name")
+            .and_then(Value::as_str)
+            .context("missing lock name")?
+            .into(),
+        p.get("version")
+            .and_then(Value::as_str)
             .context("missing lock version")?
             .into(),
         p.get("source").and_then(Value::as_str).unwrap_or("").into(),

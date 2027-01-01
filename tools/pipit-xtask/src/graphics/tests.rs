@@ -112,6 +112,39 @@ fn removing_one_of_several_authorized_edges_is_not_a_subset_exception() {
 }
 
 #[test]
+fn same_field_count_cannot_mask_missing_graphics_keys() -> Result<()> {
+    for (name, fields) in [
+        ("pollster", "version = '1.0.3', features = []"),
+        ("pollster", "default-features = false, features = []"),
+        (
+            "wgpu",
+            "version = '=31.0.1', features = [], optional = false",
+        ),
+        (
+            "wgpu",
+            "default-features = false, features = [], optional = false",
+        ),
+    ] {
+        let manifest = format!("[workspace.dependencies]\n{name} = {{ {fields} }}");
+        let bad = toml::from_str::<Value>(&manifest)?;
+        assert_eq!(
+            arch::check_tables("Cargo.toml", &bad)
+                .unwrap_err()
+                .to_string(),
+            format!("Cargo.toml: forbidden {name}")
+        );
+    }
+    for (missing, text) in [("version", "name = 'wgpu'"), ("name", "version = '31.0.1'")] {
+        let entry = toml::from_str::<Value>(text)?;
+        assert_eq!(
+            identity(&entry).unwrap_err().to_string(),
+            format!("missing lock {missing}")
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn precise_manifest_authority() {
     let manifest = fs::read_to_string("../../crates/pipit-wgpu/Cargo.toml").unwrap();
     let valid: Value = toml::from_str(&manifest).unwrap();
