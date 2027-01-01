@@ -81,16 +81,22 @@ impl Native {
             uncaptured,
         })
     }
-    pub fn check(&self) -> Result<(), Error> {
+    pub fn live(&self) -> Result<(), Error> {
         if self.lost.load(Ordering::Acquire) {
-            Err(Error::Graphics("device lost; create a new session"))
-        } else if self.uncaptured.load(Ordering::Acquire) {
+            return Err(driver("device lost", "create a new session"));
+        }
+        Ok(())
+    }
+    pub fn check(&self) -> Result<(), Error> {
+        self.live()?;
+        if self.uncaptured.load(Ordering::Acquire) {
             Err(Error::RecoveryRequired)
         } else {
             Ok(())
         }
     }
     pub fn recover(&self) -> Result<(), Error> {
+        self.live()?;
         self.uncaptured.store(false, Ordering::Release);
         if let Err(e) = self.poll(w::PollType::wait_indefinitely()) {
             self.uncaptured.store(true, Ordering::Release);
@@ -99,8 +105,19 @@ impl Native {
         Ok(())
     }
     pub fn poll(&self, how: w::PollType) -> Result<(), Error> {
-        self.device.poll(how).map_err(|e| driver("poll", e))?;
-        self.check()
+        self.guarded_poll(|| self.device.poll(how).map(|_| ()))
+    }
+    fn guarded_poll(&self, poll: impl FnOnce() -> Result<(), w::PollError>) -> Result<(), Error> {
+        self.check()?;
+        // wgpu 31 routes non-PollError failures (including loss) through
+        // handle_error_fatal. Never reuse a device after unwinding through it.
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(poll)).map_err(|_| {
+                self.lost.store(true, Ordering::Release);
+                driver("poll", "fatal device failure; create a new session")
+            })?;
+        self.check()?;
+        result.map_err(|e| driver("poll", e))
     }
     pub fn scoped<T>(&self, operation: &'static str, f: impl FnOnce() -> T) -> Result<T, Error> {
         self.check()?;

@@ -22,38 +22,39 @@ impl WgpuTarget<'_> {
         {
             return Err(Error::Graphics("invalid surface extent"));
         }
-        if self.surface.is_none() {
-            let surface = self.lease.create(&self.instance)?;
-            if !gpu.adapter.is_surface_supported(&surface) {
-                return Err(Error::Graphics(
-                    "replacement surface requires a new adapter",
-                ));
-            }
-            self.surface = Some(surface);
-        }
-        let surface = self
-            .surface
-            .as_ref()
-            .ok_or(Error::Graphics("missing native surface"))?;
-        let caps = surface.get_capabilities(&gpu.adapter);
-        let format = sdr(&caps.formats)?;
-        if self.blit.as_ref().is_none_or(|b| b.format != format) {
-            self.blit = Some(blit::Blit::new(gpu, format)?);
-        }
-        let config = w::SurfaceConfiguration {
-            usage: w::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            color_space: w::SurfaceColorSpace::Auto,
-            width: size[0],
-            height: size[1],
-            present_mode: w::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
-            alpha_mode: w::CompositeAlphaMode::Auto,
-            view_formats: vec![],
-        };
-        gpu.scoped("configure surface", || {
-            surface.configure(&gpu.device, &config)
-        })?;
+        recovery::configure(
+            &mut self.surface,
+            || {
+                let surface = self.lease.create(&self.instance)?;
+                if !gpu.adapter.is_surface_supported(&surface) {
+                    return Err(Error::Graphics(
+                        "replacement surface requires a new adapter",
+                    ));
+                }
+                Ok(surface)
+            },
+            |surface| {
+                let caps = surface.get_capabilities(&gpu.adapter);
+                let format = sdr(&caps.formats)?;
+                if self.blit.as_ref().is_none_or(|b| b.format != format) {
+                    self.blit = Some(blit::Blit::new(gpu, format)?);
+                }
+                let config = w::SurfaceConfiguration {
+                    usage: w::TextureUsages::RENDER_ATTACHMENT,
+                    format,
+                    color_space: w::SurfaceColorSpace::Auto,
+                    width: size[0],
+                    height: size[1],
+                    present_mode: w::PresentMode::Fifo,
+                    desired_maximum_frame_latency: 2,
+                    alpha_mode: w::CompositeAlphaMode::Auto,
+                    view_formats: vec![],
+                };
+                gpu.scoped("configure surface", || {
+                    surface.configure(&gpu.device, &config)
+                })
+            },
+        )?;
         self.configured = Some(size);
         Ok(())
     }

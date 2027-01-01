@@ -20,6 +20,52 @@ pub(super) fn classify(status: Current) -> Result<Action<w::SurfaceTexture>, Err
     })
 }
 
+/// Only publish a successfully configured surface. An empty capabilities
+/// list or a scoped configure error drops the old object before the next
+/// presentation can ask the lease for one replacement. No drawable is live.
+pub(super) fn configure<T>(
+    slot: &mut Option<T>,
+    create: impl FnOnce() -> Result<T, Error>,
+    apply: impl FnOnce(&T) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let surface = match slot.take() {
+        Some(surface) => surface,
+        None => create()?,
+    };
+    apply(&surface)?;
+    *slot = Some(surface);
+    Ok(())
+}
+
+#[test]
+fn configuration_failure_drops_old_surface_before_bounded_rebuild() {
+    for error in [
+        Error::Graphics("empty formats"),
+        driver("configure surface", "InvalidSurface"),
+    ] {
+        let old = Rc::new(1);
+        let weak = Rc::downgrade(&old);
+        let mut surface = Some(old);
+        assert!(configure(&mut surface, || unreachable!(), |_| Err(error)).is_err());
+        assert!(surface.is_none());
+        assert!(weak.upgrade().is_none());
+        let mut creates = 0;
+        for _ in 0..2 {
+            configure(
+                &mut surface,
+                || {
+                    creates += 1;
+                    Ok(Rc::new(2))
+                },
+                |_| Ok(()),
+            )
+            .unwrap();
+        }
+        assert_eq!(creates, 1);
+        assert_eq!(surface.as_deref(), Some(&2));
+    }
+}
+
 /// Outdated is the only immediate retry, and every retry must resample
 /// visibility and size. Never reconfigure with a live drawable.
 pub(super) fn acquire<T>(

@@ -24,6 +24,34 @@ fn scoped_validation_returns_errors_and_device_loss_is_terminal() {
     gpu.recover().unwrap();
     assert!(gpu.check().is_ok());
     gpu.lost.store(true, Ordering::Release);
-    assert!(matches!(gpu.recover(), Err(Error::Graphics(_))));
-    assert!(gpu.check().is_err());
+    assert!(matches!(gpu.recover(), Err(Error::Driver { .. })));
+    let mut called = false;
+    let result = gpu.guarded_poll(|| {
+        called = true;
+        Ok(())
+    });
+    assert!(!called);
+    assert!(matches!(result, Err(Error::Driver { .. })));
+}
+
+#[test]
+fn fatal_poll_unwind_is_contained_and_permanent() -> Result<(), Error> {
+    let mut device = GraphicsDevice::new(Default::default())?;
+    let result = device
+        .gpu
+        .guarded_poll(|| panic!("injected handle_error_fatal"));
+    assert!(matches!(
+        result,
+        Err(Error::Driver {
+            operation: "poll",
+            ..
+        })
+    ));
+    assert!(matches!(device.completed(true), Err(Error::Driver { .. })));
+    assert!(matches!(device.recover(), Err(Error::Driver { .. })));
+    assert!(matches!(
+        device.frame(|_| Ok(())),
+        Err(Error::Driver { .. })
+    ));
+    Ok(())
 }
