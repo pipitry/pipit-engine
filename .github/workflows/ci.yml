@@ -47,6 +47,55 @@ jobs:
           python-version: '3.13'
       - run: python3 tools/pipit-xtask/packages.py
 
+  shader-abi:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Slang 2026.24.2 and distro SPIR-V tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y spirv-tools spirv-cross
+          curl -fsSL --retry 3 -o slang.tar.gz https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-linux-x86_64.tar.gz
+          echo '3f44ec49175057f46ec4391d632c0ee32088e44c84b621694f744684cf39bafc  slang.tar.gz' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/slang"
+          tar -xzf slang.tar.gz -C "$RUNNER_TEMP/slang"
+          echo "$RUNNER_TEMP/slang/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/slang/lib" >> "$GITHUB_ENV"
+      - name: Compile and byte-rebuild all 32 Engine entries (MSL + WGSL + SPIR-V)
+        run: python3 scripts/shader-matrix.py
+
+  wgpu-lavapipe:
+    runs-on: ubuntu-24.04
+    env:
+      PIPIT_REQUIRE_LAVAPIPE: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - name: Select only the Mesa CPU Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test "${#icds[@]}" -eq 1 && test -f "${icds[0]}" || exit 1
+          echo "VK_DRIVER_FILES=${icds[0]}" >> "$GITHUB_ENV"
+          mkdir -m 700 "$RUNNER_TEMP/xdg"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >> "$GITHUB_ENV"
+      - run: vulkaninfo --summary
+      - run: cargo test --locked -p pipit-wgpu --all-targets -- --nocapture
+
+  sdl-headers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify SDL 3.4.22 headers
+        run: |
+          curl -fsSL --retry 3 -o sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+          echo '60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427  sdl.tar.gz' | sha256sum -c -
+          tar -xzf sdl.tar.gz -C "$RUNNER_TEMP" SDL3-3.4.22/include
+          echo "SDL3_INCLUDE_DIR=$RUNNER_TEMP/SDL3-3.4.22/include" >> "$GITHUB_ENV"
+      - run: cargo check --locked -p pipit-sdl --no-default-features --features window,audio
+      - run: cargo check --locked -p pipit-engine --no-default-features --features wgpu-native,window,audio,ui,particles
+      - run: cargo check --locked -p pipit-engine --no-default-features --features native,wgpu,ui,particles
+
   kani:
     runs-on: ubuntu-latest
     steps:
@@ -59,7 +108,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
-            git diff --quiet "$BASE" HEAD -- crates/pipit-core tools/pipit-xtask/src/arch{,.rs} \
+            git diff --quiet "$BASE" HEAD -- crates/pipit-{core,gpu,wgpu} \
+              tools/pipit-xtask/src/{arch,closure,graphics}{,.rs} \
+              tools/pipit-xtask/src/{retirement.rs,retired.regex,render.rs} \
+              tools/pipit-xtask/workspace/{manifest,graphics,wgpu-closure}.toml \
               rust-toolchain.toml Cargo.toml Cargo.lock .github/workflows/ci.yml; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
           else

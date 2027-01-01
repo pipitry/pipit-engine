@@ -7,7 +7,16 @@ fn metal_transfers_and_transactions() -> Result<(), Box<dyn std::error::Error>> 
             shader_policy: policy,
             ..Default::default()
         })?;
-        println!("driver {} adapter {:?}", d.driver(), d.adapter_info());
+        let info = d.adapter_info();
+        println!("driver {} adapter {info:?}", d.driver());
+        if std::env::var_os("PIPIT_REQUIRE_LAVAPIPE").is_some() {
+            assert_eq!(d.driver(), "vulkan");
+            assert!(
+                info.name.to_ascii_lowercase().contains("llvmpipe")
+                    && info.driver.eq_ignore_ascii_case("llvmpipe"),
+                "expected Mesa Lavapipe, got {info:?}"
+            );
+        }
         let desc = TextureDesc {
             size: [37, 29],
             format: TextureFormat::Rgba8Unorm,

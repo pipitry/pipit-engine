@@ -14,6 +14,20 @@ run() {
 }
 run pipit-engine
 run pipit-engine full-core
+for crate in pipit-2d pipit-ui pipit-particles pipit-full; do
+    run "$crate" gpu
+done
+for feature in gpu gpu,ui,particles wgpu wgpu,ui,particles full-core,wgpu; do
+    run pipit-engine "$feature"
+done
+# Linkable SDL SDK required. CI checks the bridges separately against headers.
+if [[ "${PIPIT_NATIVE_MATRIX:-0}" == 1 ]]; then
+    run pipit-ui gpu,ttf
+    for feature in wgpu-native wgpu-native,window,audio,ui,particles native native,wgpu native,wgpu,ui,particles; do
+        run pipit-engine "$feature"
+    done
+    "${PIPIT_CARGO:-cargo}" test --locked -p pipit-engine --all-features
+fi
 run pipit-engine full-extensions
 run pipit-engine full-core,full-extensions
 for feature in checksum runtime build serde; do

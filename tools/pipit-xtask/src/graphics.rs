@@ -263,12 +263,11 @@ fn backend_rows() -> &'static [Row] {
         package: Vec<Row>,
     }
     static ROWS: OnceLock<Vec<Row>> = OnceLock::new();
-    let rows = ROWS.get_or_init(|| {
+    ROWS.get_or_init(|| {
         toml::from_str::<Rows>(include_str!("../workspace/wgpu-closure.toml"))
             .map(|d| d.package)
             .unwrap_or_default()
-    });
-    rows
+    })
 }
 pub fn in_backend(name: &str, features: &str) -> bool {
     backend_rows()
