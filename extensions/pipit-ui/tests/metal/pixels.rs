@@ -1,7 +1,8 @@
 use super::*;
+use pipit_ui::gpu::Submitter;
 
 fn emit(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
     list: DisplayList,
@@ -55,7 +56,7 @@ fn bounds(x: u32, y: u32) -> bool {
     (16..80).contains(&x) && (8..56).contains(&y)
 }
 fn shapes(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
 ) -> Result<(), Error> {
@@ -154,7 +155,7 @@ fn shapes(
 }
 
 fn shadows(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
     area: LayoutBox,
@@ -211,7 +212,7 @@ fn shadows(
 }
 
 fn paint(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
     image: GpuTextureId,
@@ -348,7 +349,7 @@ fn paint(
 }
 
 fn glyph(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
 ) -> Result<(), Error> {
@@ -412,7 +413,7 @@ fn glyph(
 }
 
 fn canvas(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
     program: &Program<'_>,
@@ -497,7 +498,7 @@ fn canvas(
 }
 
 pub fn run(
-    gpu: &mut GraphicsDevice<'_>,
+    gpu: &mut impl GpuDevice,
     target: GpuTextureId,
     submit: &mut Submitter<'_>,
     program: &Program<'_>,

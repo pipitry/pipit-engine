@@ -1,4 +1,5 @@
 use super::*;
+use pipit_ui::gpu::Submitter;
 use pipit_ui::{GradientColorSpace, RadialGradient};
 
 fn stops(colors: &[CssColor]) -> Vec<GradientStop> {
@@ -72,7 +73,7 @@ fn reference() -> DisplayList {
     scene
 }
 
-pub fn run(gpu: &mut GraphicsDevice<'_>, submit: &mut Submitter<'_>) -> Result<(), Error> {
+pub fn run(gpu: &mut impl GpuDevice, submit: &mut Submitter<'_>) -> Result<(), Error> {
     let target = gpu.gpu_texture(TextureDesc {
         size: [400, 180],
         ..TARGET

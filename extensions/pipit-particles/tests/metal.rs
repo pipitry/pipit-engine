@@ -43,6 +43,7 @@ publish = false
 name = "ballistic-metal"
 path = "../../extensions/pipit-particles/tests/metal/host.rs"
 [dependencies]
+pipit-gpu = { path = "../../crates/pipit-gpu" }
 pipit-particles = { path = "../../extensions/pipit-particles", features = ["sdl"] }
 pipit-sdl = { path = "../../crates/pipit-sdl", features = ["gpu"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

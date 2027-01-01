@@ -20,6 +20,13 @@ pub struct Transfers {
     pub atlas_rect: Option<Rect>,
 }
 
+impl Transfers {
+    /// Actual scratch-buffer upload for a patch (full atlas uploads use a texture copy).
+    pub fn packed_atlas_bytes(self) -> usize {
+        self.atlas_bytes.next_multiple_of(4)
+    }
+}
+
 #[repr(C, align(16))]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct View {
@@ -306,7 +313,7 @@ impl<'p> Submitter<'p> {
             }
             stats.atlas_bytes = self.packed.len();
             stats.atlas_rect = Some(patch);
-            self.packed.resize(self.packed.len().next_multiple_of(4), 0);
+            self.packed.resize(stats.packed_atlas_bytes(), 0);
             cmd.write_buffer(self.gpu.rows, 0, &self.packed)?;
             let rect = [r.x, r.y, r.width, r.height];
             cmd.custom_pass(
