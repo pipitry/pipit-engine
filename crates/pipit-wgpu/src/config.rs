@@ -111,6 +111,18 @@ impl DeviceConfig {
         Ok(())
     }
 }
+#[test]
+fn default_upload_cap_is_independent_of_logical_limits() {
+    let mut config = DeviceConfig::default();
+    let cap = 128 << 20;
+    assert_eq!(config.staging.upload_bytes, cap);
+    config.transfer.baseline = cap as u32 + 8;
+    config.transfer.max_bytes = config.transfer.baseline;
+    assert!(matches!(config.validate(), Err(Error::InvalidLimits)));
+    config.staging.upload_bytes = cap + 8;
+    assert!(config.validate().is_ok());
+}
+
 /// Backend work, separately from the application's transfer counters.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct BackendMetrics {

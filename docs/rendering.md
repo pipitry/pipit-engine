@@ -85,7 +85,12 @@ slices. Oversized writes use transient segments that retire with their fence;
 a single write is not split. `with` uses one fixed size for both limits.
 Reserved capture slots do not count against the upload or synchronous download
 limit. On wgpu, `DeviceConfig::staging` also caps physical upload bytes per flight
-and readback bytes per device, including row padding.
+and readback bytes per device, including row padding. The wgpu convenience
+constructors (`with`, `with_transfer_limits` and `with_compute`) use the default
+`StagingLimits` physical upload cap of **128 MiB per flight**, including the
+aligned baseline, transient uploads and compact uniform data. Raising the logical
+transfer limit does not raise this cap. For larger physical uploads, use
+`GraphicsDevice::with_config` and explicitly set `config.staging.upload_bytes`.
 
 If cancellation succeeds, recording errors roll back pending state. A failed
 cancel or missing fence instead makes encoded writes uncertain. Stop submitting,

@@ -46,6 +46,8 @@ pub struct GraphicsDevice {
     pub(crate) mips: mipmap::Mipmaps,
 }
 impl GraphicsDevice {
+    /// Uses the default [StagingLimits] physical upload cap of 128 MiB per flight.
+    /// For a larger budget, set `staging.upload_bytes` via [Self::with_config].
     pub fn with<R>(
         program: &Program<'_>,
         bytes: u32,
@@ -53,6 +55,8 @@ impl GraphicsDevice {
     ) -> Result<R, Error> {
         Self::with_transfer_limits(program, bytes, bytes, run)
     }
+    /// Uses the default [StagingLimits] physical upload cap of 128 MiB per flight.
+    /// For a larger budget, set `staging.upload_bytes` via [Self::with_config].
     pub fn with_transfer_limits<R>(
         program: &Program<'_>,
         baseline: u32,
@@ -71,6 +75,8 @@ impl GraphicsDevice {
             run,
         )
     }
+    /// Uses the default [StagingLimits] physical upload cap of 128 MiB per flight.
+    /// For a larger budget, set `staging.upload_bytes` via [Self::with_config].
     pub fn with_compute<R>(
         kernel: &ComputeKernel<'_>,
         bytes: u32,
